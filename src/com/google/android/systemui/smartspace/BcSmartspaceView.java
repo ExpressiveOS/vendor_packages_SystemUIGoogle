@@ -173,7 +173,7 @@ public class BcSmartspaceView extends FrameLayout
         mScrollState = 0;
         mSplitShadeEnabled = false;
         mAodObserver =
-                new ContentObserver(new Handler()) {
+                new ContentObserver(new Handler(Looper.getMainLooper())) {
                     @Override
                     public final void onChange(boolean selfChange) {
                         mIsAodEnabled =

@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -56,7 +57,7 @@ public class SubImageTemplateCard extends BcSmartspaceCardSecondary {
     public SubImageTemplateCard(Context context, AttributeSet attrs) {
         super(context, attrs);
         mIconDrawableCache = new HashMap<>();
-        mHandler = new Handler();
+        mHandler = new Handler(Looper.getMainLooper());
         mImageHeight =
                 getResources().getDimensionPixelOffset(R.dimen.enhanced_smartspace_card_height);
     }

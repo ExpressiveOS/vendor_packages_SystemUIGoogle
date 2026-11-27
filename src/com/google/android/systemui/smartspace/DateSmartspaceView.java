@@ -7,6 +7,7 @@ import android.content.Context;
 import android.database.ContentObserver;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.AttributeSet;
@@ -345,7 +346,7 @@ public class DateSmartspaceView extends LinearLayout
                         .build();
         mNextAlarmData = new BcNextAlarmData();
         mAodSettingsObserver =
-                new ContentObserver(new Handler()) {
+                new ContentObserver(new Handler(Looper.getMainLooper())) {
                     @Override
                     public final void onChange(boolean selfChange) {
                         boolean isAodEnabled =

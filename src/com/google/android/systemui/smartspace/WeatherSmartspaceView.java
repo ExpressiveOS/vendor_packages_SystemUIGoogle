@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.res.TypedArray;
 import android.database.ContentObserver;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -315,7 +316,7 @@ public class WeatherSmartspaceView extends LinearLayout
         mDozeAmount = 0.0f;
         mLoggingInfo = null;
         mAodSettingsObserver =
-                new ContentObserver(new Handler()) {
+                new ContentObserver(new Handler(Looper.getMainLooper())) {
                     @Override
                     public final void onChange(boolean selfChange) {
                         boolean isAodEnabled =

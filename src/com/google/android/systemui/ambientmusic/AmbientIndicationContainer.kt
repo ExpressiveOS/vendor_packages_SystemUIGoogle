@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Outline
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Animatable2
 import android.graphics.drawable.AnimatedVectorDrawable
@@ -1117,8 +1118,14 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         val artistText =
             if (isExtendedIndicationRecognitionResult()) mExtendedIndication?.artistName else null
 
-        mTextView.setTypeface(mTextView.typeface, if (mUsingExtendedIndication) 1 else 0)
-        mTempTextView.setTypeface(mTextView.typeface, 1)
+        val mediumFamily =
+            resources.getString(com.android.internal.R.string.config_bodyFontFamilyMedium)
+        val regularFamily =
+            resources.getString(com.android.internal.R.string.config_bodyFontFamily)
+        val emphasizedTypeface = Typeface.create(mediumFamily, Typeface.NORMAL)
+        val regularTypeface = Typeface.create(regularFamily, Typeface.NORMAL)
+        mTextView.typeface = if (mUsingExtendedIndication) emphasizedTypeface else regularTypeface
+        mTempTextView.typeface = emphasizedTypeface
 
         val finalIconDrawable: Drawable?
         if (iconDrawable != null) {

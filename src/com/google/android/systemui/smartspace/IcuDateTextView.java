@@ -8,6 +8,7 @@ import android.database.ContentObserver;
 import android.icu.text.DateFormat;
 import android.icu.text.DisplayContext;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.AttributeSet;
@@ -112,7 +113,7 @@ public class IcuDateTextView extends DoubleShadowTextView {
                             == 1;
         }
 
-        mHandler = new Handler();
+        mHandler = new Handler(Looper.getMainLooper());
         IntentFilter intentFilter = new IntentFilter();
         intentFilter.addAction(Intent.ACTION_TIME_CHANGED);
         intentFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
@@ -206,7 +207,7 @@ public class IcuDateTextView extends DoubleShadowTextView {
         super(context, attrs, 0);
 
         mAodSettingsObserver =
-                new ContentObserver(new Handler()) {
+                new ContentObserver(new Handler(Looper.getMainLooper())) {
                     @Override
                     public void onChange(boolean selfChange) {
                         boolean isAodEnabled =
