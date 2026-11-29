@@ -48,6 +48,7 @@ import javax.inject.Provider;
 public class PowerNotificationWarningsGoogleImpl extends PowerNotificationWarnings {
 
     private static final String TAG = "PowerNotificationWarningsGoogleImpl";
+    private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
 
     private final Context mContext;
     private final Executor mExecutor;
@@ -69,7 +70,9 @@ public class PowerNotificationWarningsGoogleImpl extends PowerNotificationWarnin
                         return;
                     }
                     String action = intent.getAction();
-                    Log.d(TAG, "onReceive: " + action);
+                    if (DEBUG) {
+                        Log.d(TAG, "onReceive: " + action);
+                    }
                     switch (action) {
                         case Intent.ACTION_BATTERY_CHANGED:
                             handleBatteryChanged(intent);
@@ -78,8 +81,7 @@ public class PowerNotificationWarningsGoogleImpl extends PowerNotificationWarnin
                         case PowerManager.ACTION_POWER_SAVE_MODE_CHANGED:
                         case "com.android.settingslib.fuelgauge.ACTION_SAVER_STATE_MANUAL_UPDATE":
                             if (mLowPowerWarningsController != null) {
-                                mExecutor.execute(
-                                        () -> mLowPowerWarningsController.dispatchIntent(intent));
+                                mLowPowerWarningsController.dispatchIntent(intent);
                             }
                             break;
                         case "PNW.dismissSevereLowBatteryWarning":
@@ -306,11 +308,8 @@ public class PowerNotificationWarningsGoogleImpl extends PowerNotificationWarnin
 
     @Override
     public void userSwitched() {
-        if (mLowPowerWarningsController != null
-                && mLowPowerWarningsController.prevBatteryLevel != null) {
-            mLowPowerWarningsController.onBatteryEventUpdate(
-                    mLowPowerWarningsController.prevBatteryLevel,
-                    mLowPowerWarningsController.prevBatteryEventTypes);
+        if (mLowPowerWarningsController != null) {
+            mLowPowerWarningsController.onUserSwitched();
         }
     }
 }

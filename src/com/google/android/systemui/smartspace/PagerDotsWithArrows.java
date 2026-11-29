@@ -37,6 +37,7 @@ public final class PagerDotsWithArrows extends FrameLayout {
     private static final long CLOSE_DURATION_MS = 180L;
     private static final float CLOSED_SCALE = 0.7f;
     private static final float OPEN_FROM_SCALE = 0.6f;
+    private static final float DISABLED_ARROW_ALPHA = 0.38f;
 
     /** Which edge of the carousel an arrow pages towards. */
     public enum Direction {
@@ -155,12 +156,16 @@ public final class PagerDotsWithArrows extends FrameLayout {
     }
 
     /** Jumps straight to the shown/hidden arrow state with no animation. */
+    private static float getTargetArrowAlpha(PaginationArrow arrow) {
+        return arrow.isEnabled() ? 1f : DISABLED_ARROW_ALPHA;
+    }
+
     public void applyArrowsStateImmediate(boolean enabled) {
         int visibility = enabled ? View.VISIBLE : View.GONE;
         mLeftArrow.setVisibility(visibility);
         mRightArrow.setVisibility(visibility);
-        mLeftArrow.setAlpha(1f);
-        mRightArrow.setAlpha(1f);
+        mLeftArrow.setAlpha(getTargetArrowAlpha(mLeftArrow));
+        mRightArrow.setAlpha(getTargetArrowAlpha(mRightArrow));
         mContainer.setScaleX(1f);
         mContainer.setScaleY(1f);
         mContainer.setAlpha(1f);
@@ -188,16 +193,24 @@ public final class PagerDotsWithArrows extends FrameLayout {
         float scale = mContainer.getScaleX();
         float fromScale = (scale > 0.01f && scale < 0.99f) ? scale : OPEN_FROM_SCALE;
 
+        float leftFromAlpha = mLeftArrow.getVisibility() == View.VISIBLE ? mLeftArrow.getAlpha() : 0f;
+        float rightFromAlpha =
+                mRightArrow.getVisibility() == View.VISIBLE ? mRightArrow.getAlpha() : 0f;
+        float leftTargetAlpha = getTargetArrowAlpha(mLeftArrow);
+        float rightTargetAlpha = getTargetArrowAlpha(mRightArrow);
+
         applyArrowsStateImmediate(true);
         mContainer.setScaleX(fromScale);
         mContainer.setScaleY(fromScale);
+        mLeftArrow.setAlpha(leftFromAlpha);
+        mRightArrow.setAlpha(rightFromAlpha);
 
         AnimatorSet set = new AnimatorSet();
         set.playTogether(
                 ObjectAnimator.ofFloat(mContainer, View.SCALE_X, fromScale, 1f),
                 ObjectAnimator.ofFloat(mContainer, View.SCALE_Y, fromScale, 1f),
-                ObjectAnimator.ofFloat(mLeftArrow, View.ALPHA, mLeftArrow.getAlpha(), 1f),
-                ObjectAnimator.ofFloat(mRightArrow, View.ALPHA, mRightArrow.getAlpha(), 1f),
+                ObjectAnimator.ofFloat(mLeftArrow, View.ALPHA, leftFromAlpha, leftTargetAlpha),
+                ObjectAnimator.ofFloat(mRightArrow, View.ALPHA, rightFromAlpha, rightTargetAlpha),
                 createBackgroundAlphaAnimator(255));
         set.setDuration(OPEN_DURATION_MS);
         set.setInterpolator(OPEN_INTERPOLATOR);

@@ -16,6 +16,7 @@ import com.android.systemui.util.settings.GlobalSettings
 import com.google.android.systemui.power.batteryevent.aidl.BatteryEventType
 import com.google.android.systemui.res.R
 import java.text.NumberFormat
+import java.util.ArrayDeque
 import java.util.concurrent.Executor
 
 class LowPowerWarningsController(
@@ -29,20 +30,26 @@ class LowPowerWarningsController(
     val extremeLowNotification = ExtremeLowBatteryNotification(context, uiEventLogger)
     val powerManager: PowerManager? = context.getSystemService(PowerManager::class.java)
 
-    @JvmField var prevBatteryEventTypes: List<BatteryEventType> = emptyList()
-    @JvmField var prevBatteryLevel: Int? = null
-    @JvmField var prevPowerSaveEnabledAsync: Boolean? = null
+    private val serialExecutor = SerialExecutor(executor)
 
-    @JvmField var lowBatterySectionEntered: Boolean = false
-    @JvmField var lowBatteryNotificationCancelled: Boolean = false
-    @JvmField var severeLowBatterySectionEntered: Boolean = false
-    @JvmField var severeLowBatteryNotificationCancelled: Boolean = false
-    @JvmField var extremeLowBatterySectionEntered: Boolean = false
-    @JvmField var lowBatteryNotificationAlertedForSevereLowBattery: Boolean = false
+    @Volatile @JvmField var prevBatteryEventTypes: List<BatteryEventType> = emptyList()
+    @Volatile @JvmField var prevBatteryLevel: Int? = null
+    @Volatile @JvmField var prevPowerSaveEnabledAsync: Boolean? = null
+
+    @Volatile @JvmField var lowBatterySectionEntered: Boolean = false
+    @Volatile @JvmField var lowBatteryNotificationCancelled: Boolean = false
+    @Volatile @JvmField var severeLowBatterySectionEntered: Boolean = false
+    @Volatile @JvmField var severeLowBatteryNotificationCancelled: Boolean = false
+    @Volatile @JvmField var extremeLowBatterySectionEntered: Boolean = false
+    @Volatile @JvmField var lowBatteryNotificationAlertedForSevereLowBattery: Boolean = false
 
     fun cancelNotification() {
+        serialExecutor.execute { cancelNotificationInternal() }
+    }
+
+    private fun cancelNotificationInternal() {
         if (lowBatterySectionEntered) {
-            Log.d(TAG, "cancelNotification->lowBatterySection")
+            if (DEBUG) Log.d(TAG, "cancelNotification->lowBatterySection")
             lowBatteryNotification.mNotificationManager.cancelAsUser(
                 "low_battery",
                 3,
@@ -51,12 +58,12 @@ class LowPowerWarningsController(
             lowBatteryNotificationCancelled = true
         }
         if (severeLowBatterySectionEntered) {
-            Log.d(TAG, "cancelNotification->severeLowBatterySection")
+            if (DEBUG) Log.d(TAG, "cancelNotification->severeLowBatterySection")
             severeLowBatteryNotification.cancel()
             severeLowBatteryNotificationCancelled = true
         }
         if (extremeLowBatterySectionEntered) {
-            Log.d(TAG, "cancelNotification->extremeLowBatterySection")
+            if (DEBUG) Log.d(TAG, "cancelNotification->extremeLowBatterySection")
             extremeLowNotification.mNotificationManager.cancelAsUser(
                 "low_battery",
                 R.string.extreme_low_battery_notification_title,
@@ -71,6 +78,27 @@ class LowPowerWarningsController(
     }
 
     fun onBatteryEventUpdate(batteryLevel: Int, eventList: List<BatteryEventType>) {
+        val eventsCopy = ArrayList(eventList)
+        serialExecutor.execute {
+            handleBatteryEventUpdate(batteryLevel, eventsCopy, force = false)
+        }
+    }
+
+    fun onUserSwitched() {
+        serialExecutor.execute {
+            val level = prevBatteryLevel ?: return@execute
+            handleBatteryEventUpdate(level, prevBatteryEventTypes, force = true)
+        }
+    }
+
+    private fun handleBatteryEventUpdate(
+        batteryLevel: Int,
+        eventList: List<BatteryEventType>,
+        force: Boolean,
+    ) {
+        if (!force && prevBatteryLevel == batteryLevel && prevBatteryEventTypes == eventList) {
+            return
+        }
         prevBatteryLevel = batteryLevel
         prevBatteryEventTypes = eventList
 
@@ -80,7 +108,7 @@ class LowPowerWarningsController(
                 severeLowBatterySectionEntered ||
                 severeLowBatteryNotificationCancelled) && batteryLevel >= 30
         ) {
-            Log.d(TAG, "reset section guard for low/severe low. batteryLevel: $batteryLevel")
+            if (DEBUG) Log.d(TAG, "reset section guard for low/severe low. batteryLevel: $batteryLevel")
             lowBatterySectionEntered = false
             lowBatteryNotificationCancelled = false
             severeLowBatterySectionEntered = false
@@ -89,7 +117,7 @@ class LowPowerWarningsController(
         }
 
         if (extremeLowBatterySectionEntered && batteryLevel >= 4) {
-            Log.d(TAG, "reset section guard for extreme low. batteryLevel: $batteryLevel")
+            if (DEBUG) Log.d(TAG, "reset section guard for extreme low. batteryLevel: $batteryLevel")
             extremeLowBatterySectionEntered = false
             extremeLowNotification.mNotificationManager.cancelAsUser(
                 "low_battery",
@@ -110,7 +138,7 @@ class LowPowerWarningsController(
         if (!eventList.contains(BatteryEventType.SEVERE_LOW_BATTERY)) {
             if (eventList.contains(BatteryEventType.EXTREME_LOW_BATTERY)) {
                 if (globalSettings.getInt("extreme_low_power_mode_reminder_enabled", 1) == 0) {
-                    Log.d(TAG, "onExtremeLowBatteryEvent: reminder is disable")
+                    if (DEBUG) Log.d(TAG, "onExtremeLowBatteryEvent: reminder is disable")
                     return
                 }
                 if (extremeLowBatterySectionEntered) {
@@ -155,15 +183,15 @@ class LowPowerWarningsController(
             return
         }
         if (severeLowBatteryNotificationCancelled) {
-            Log.d(TAG, "notification has been canceled, skip showing notification")
+            if (DEBUG) Log.d(TAG, "notification has been canceled, skip showing notification")
             return
         }
         if (globalSettings.getInt("low_power_mode_reminder_enabled", 1) == 0) {
-            Log.d(TAG, "battery saver reminder has been disabled, skip showing notification")
+            if (DEBUG) Log.d(TAG, "battery saver reminder has been disabled, skip showing notification")
             return
         }
         if (PowerUtils.isFlipendoEnabled(context.contentResolver)) {
-            Log.d(TAG, "EBS has been enabled, skip showing notification")
+            if (DEBUG) Log.d(TAG, "EBS has been enabled, skip showing notification")
             return
         }
 
@@ -183,7 +211,7 @@ class LowPowerWarningsController(
 
         val isScheduled =
             isScheduledByPercentage() || (powerManager != null && powerManager.isPowerSaveMode)
-        Log.d(
+        if (DEBUG) Log.d(
             TAG,
             "show() batteryLevel:$batteryLevel, scheduled:$isScheduled, subsequenceEvent:$subsequentEvent",
         )
@@ -267,19 +295,19 @@ class LowPowerWarningsController(
 
     fun onLowBatteryEvent(batteryLevel: Int, isSevere: Boolean) {
         if (lowBatteryNotificationCancelled) {
-            Log.d(TAG, "not showing notification -> notificationCanceled: true")
+            if (DEBUG) Log.d(TAG, "not showing notification -> notificationCanceled: true")
             return
         }
         if (globalSettings.getInt("low_power_mode_reminder_enabled", 1) == 0) {
-            Log.d(TAG, "not showing notification -> isBatterySaverReminderDisabled: true")
+            if (DEBUG) Log.d(TAG, "not showing notification -> isBatterySaverReminderDisabled: true")
             return
         }
         if (isScheduledByPercentage()) {
-            Log.d(TAG, "not showing notification -> isScheduledByPercentage: true")
+            if (DEBUG) Log.d(TAG, "not showing notification -> isScheduledByPercentage: true")
             return
         }
         if (powerManager != null && powerManager.isPowerSaveMode) {
-            Log.d(TAG, "not showing notification -> isPowerSaveMode: true")
+            if (DEBUG) Log.d(TAG, "not showing notification -> isPowerSaveMode: true")
             return
         }
 
@@ -356,9 +384,9 @@ class LowPowerWarningsController(
     fun dispatchIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action ?: return
-        executor.execute {
+        serialExecutor.execute {
             when (action) {
-                Intent.ACTION_POWER_CONNECTED -> cancelNotification()
+                Intent.ACTION_POWER_CONNECTED -> cancelNotificationInternal()
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                     val isPowerSave = powerManager != null && powerManager.isPowerSaveMode
                     if (prevPowerSaveEnabledAsync != isPowerSave) {
@@ -386,7 +414,38 @@ class LowPowerWarningsController(
         }
     }
 
+    private class SerialExecutor(private val delegate: Executor) : Executor {
+        private val tasks = ArrayDeque<Runnable>()
+        private var active: Runnable? = null
+
+        @Synchronized
+        override fun execute(r: Runnable) {
+            tasks.offer(
+                Runnable {
+                    try {
+                        r.run()
+                    } finally {
+                        scheduleNext()
+                    }
+                }
+            )
+            if (active == null) {
+                scheduleNext()
+            }
+        }
+
+        @Synchronized
+        private fun scheduleNext() {
+            val next = tasks.poll()
+            active = next
+            if (next != null) {
+                delegate.execute(next)
+            }
+        }
+    }
+
     private companion object {
         private const val TAG = "LowPowerWarningsController"
+        private val DEBUG = Log.isLoggable(TAG, Log.DEBUG)
     }
 }

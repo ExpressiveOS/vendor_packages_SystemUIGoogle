@@ -22,10 +22,11 @@ import java.util.Map;
 public class BackGestureTfClassifierProviderGoogle extends BackGestureTfClassifierProvider {
     private static final String TAG = "BackGestureTfClassifier";
     public static final Object sModelLoadingLock = new Object();
+    private final Object mLock = new Object();
 
     public Interpreter mInterpreter;
     public String mModelFile;
-    public boolean mModelLoaded;
+    public volatile boolean mModelLoaded;
     public float[][] mOutput;
     public Map<Integer, Object> mOutputMap;
     public Map<String, Integer> mVocab;
@@ -53,58 +54,66 @@ public class BackGestureTfClassifierProviderGoogle extends BackGestureTfClassifi
     @Override
     public Map<String, Integer> loadVocab(AssetManager assetManager) {
         synchronized (sModelLoadingLock) {
-            if (!mModelLoaded) {
-                loadModel(assetManager);
+            synchronized (mLock) {
+                if (!mModelLoaded) {
+                    loadModel(assetManager);
+                }
+                if (mVocab == null) {
+                    mVocab = readVocab(assetManager);
+                }
+                return mVocab;
             }
-            if (mVocab == null) {
-                mVocab = readVocab(assetManager);
-            }
-            return mVocab;
         }
     }
 
     @Override
     public float predict(Object[] featuresVector) {
-        if (!mModelLoaded || mInterpreter == null) {
-            Log.e(TAG, "cannot predict; model not loaded");
-            return -1.0f;
+        synchronized (mLock) {
+            if (!mModelLoaded || mInterpreter == null) {
+                Log.e(TAG, "cannot predict; model not loaded");
+                return -1.0f;
+            }
+            mInterpreter.runForMultipleInputsOutputs(featuresVector, mOutputMap);
+            return mOutput[0][0];
         }
-        mInterpreter.runForMultipleInputsOutputs(featuresVector, mOutputMap);
-        return mOutput[0][0];
     }
 
     @Override
     public void release() {
-        mVocab = null;
-        mModelLoaded = false;
-        if (mInterpreter != null) {
-            try {
-                mInterpreter.close();
-            } catch (Exception e) {
-                Log.e(TAG, "Error closing interpreter: ", e);
+        synchronized (mLock) {
+            mVocab = null;
+            mModelLoaded = false;
+            if (mInterpreter != null) {
+                try {
+                    mInterpreter.close();
+                } catch (Exception e) {
+                    Log.e(TAG, "Error closing interpreter: ", e);
+                }
+                mInterpreter = null;
             }
-            mInterpreter = null;
         }
     }
 
     public void loadModel(AssetManager assetManager) {
-        try {
-            Trace.beginSection("BackGestureTfClassifierProviderGoogle#modelLoading");
-            try (AssetFileDescriptor afd = assetManager.openFd(mModelFile)) {
-                mInterpreter = new Interpreter(
-                        afd.createInputStream().getChannel().map(
-                                FileChannel.MapMode.READ_ONLY,
-                                afd.getStartOffset(),
-                                afd.getDeclaredLength()
-                        )
-                );
-                mModelLoaded = true;
+        synchronized (mLock) {
+            try {
+                Trace.beginSection("BackGestureTfClassifierProviderGoogle#modelLoading");
+                try (AssetFileDescriptor afd = assetManager.openFd(mModelFile)) {
+                    mInterpreter = new Interpreter(
+                            afd.createInputStream().getChannel().map(
+                                    FileChannel.MapMode.READ_ONLY,
+                                    afd.getStartOffset(),
+                                    afd.getDeclaredLength()
+                            )
+                    );
+                    mModelLoaded = true;
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Load TFLite file error:", e);
+                mModelLoaded = false;
+            } finally {
+                Trace.endSection();
             }
-        } catch (Exception e) {
-            Log.e(TAG, "Load TFLite file error:", e);
-            mModelLoaded = false;
-        } finally {
-            Trace.endSection();
         }
     }
 

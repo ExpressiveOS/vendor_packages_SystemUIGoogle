@@ -18,7 +18,6 @@ package com.google.android.systemui.gesture;
 
 import android.provider.DeviceConfig;
 
-import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.navigationbar.gestural.BackGestureTfClassifierProvider;
 import com.android.systemui.util.DeviceConfigProxy;
 
@@ -52,7 +51,6 @@ public interface GestureModuleGoogle {
      * Provides the TensorFlow Lite back gesture classifier provider instance.
      */
     @Provides
-    @SysUISingleton
     static BackGestureTfClassifierProvider provideBackGestureTfClassifierProvider(
             @Named(BACK_GESTURE_ML_MODEL_NAME) String modelName) {
         return new BackGestureTfClassifierProviderGoogle(modelName);

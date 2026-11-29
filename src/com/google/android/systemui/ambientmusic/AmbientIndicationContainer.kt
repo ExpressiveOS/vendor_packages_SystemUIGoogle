@@ -123,6 +123,8 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
     lateinit var mTempTextViewExtended: TextView
     var mTextColor: Int = 0
     var mTextColorAnimator: ValueAnimator? = null
+    private var mSearchingAvd: AnimatedVectorDrawable? = null
+    private var mSearchingAvdCallback: Animatable2.AnimationCallback? = null
     lateinit var mTextView: TextView
     lateinit var mTextViewExtended: TextView
     var mUsingExtendedIndication: Boolean = false
@@ -209,8 +211,10 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
                 configuration.smallestScreenWidthDp,
             )
         }
+        stopSearchingAnimation()
         mTextView.isEnabled = !mDozing
         mIsCurrentlyInExpandedState = false
+        mAnimationState = 0
         updateColors()
         updatePill()
 
@@ -285,7 +289,24 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         Dependency.get(NotificationMediaManager::class.java).addCallback(this)
     }
 
+    private fun stopSearchingAnimation() {
+        val avd = mSearchingAvd
+        val cb = mSearchingAvdCallback
+        if (avd != null) {
+            if (cb != null) {
+                avd.unregisterAnimationCallback(cb)
+            }
+            avd.stop()
+        }
+        mSearchingAvd = null
+        mSearchingAvdCallback = null
+    }
+
     override fun onDetachedFromWindow() {
+        stopSearchingAnimation()
+        mTextColorAnimator?.cancel()
+        mTextColorAnimator = null
+        (mAmbientMusicAnimation as? AnimatedVectorDrawable)?.stop()
         super.onDetachedFromWindow()
         Dependency.get(StatusBarStateController::class.java).removeCallback(this)
         Dependency.get(NotificationMediaManager::class.java).removeCallback(this)
@@ -294,6 +315,9 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
 
     override fun onDozingChanged(isDozing: Boolean) {
         mDozing = isDozing
+        if (isDozing) {
+            stopSearchingAnimation()
+        }
         updateRootVisibility()
         if (mUsingExtendedIndication) {
             if (::mAmbientIndicationExtendedContainer.isInitialized) {
@@ -309,7 +333,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
     }
 
     override fun dozeTimeTick() {
-        updatePill()
+        // State is updated reactively via setAmbientMusic() and onDozingChanged().
     }
 
     override fun onStateChanged(state: Int) {
@@ -578,7 +602,12 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             mTextColorAnimator?.cancel()
         }
         val defaultColor = mTextView.textColors.defaultColor
-        val targetColor = if (mDozing) -1 else mTextColor
+        val targetColor =
+            if (mDozing || (mIsCurrentlyInExpandedState && mCurrentLoadedAlbumArtUri != null)) {
+                android.graphics.Color.WHITE
+            } else {
+                mTextColor
+            }
         if (defaultColor == targetColor) {
             mTextView.setTextColor(targetColor)
             if (mUsingExtendedIndication) {
@@ -665,10 +694,12 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
                 try {
                     var icon = context.packageManager.getApplicationIcon(dmpPackageName)
                     if (icon is AdaptiveIconDrawable) {
-                        var monochrome = icon.monochrome ?: icon.foreground
-                        val sizePx = getPixelsFromDp(36)
-                        monochrome?.setBounds(0, 0, sizePx, sizePx)
-                        icon = monochrome as Drawable
+                        val monochrome = icon.monochrome ?: icon.foreground
+                        if (monochrome != null) {
+                            val sizePx = getPixelsFromDp(36)
+                            monochrome.setBounds(0, 0, sizePx, sizePx)
+                            icon = monochrome
+                        }
                     }
                     icon
                 } catch (e: PackageManager.NameNotFoundException) {
@@ -814,7 +845,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
                 DynamicAnimation.OnAnimationUpdateListener { _, value, _ ->
                     if (
                         !hasTriggeredActionContainerAlphaAnim.get() &&
-                            Math.abs(value) / width >= 0.37f
+                            (width <= 0f || Math.abs(value) / width >= 0.37f)
                     ) {
                         AmbientIndicationAnimationHelper.animateActionButtonsAlphaWithSpring(
                             mAmbientIndicationLikeContainer,
@@ -1052,12 +1083,14 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
 
         val textViews = listOf(mTextView, mTextViewExtended)
         val hasArtwork = artwork != null
-        var textTargetColor = mTextColor
-        val textFromColor = textViews.first().textColors.defaultColor
-        if (!hasArtwork) {
-            textTargetColor =
+        val textTargetColor =
+            if (hasArtwork) {
+                colorScheme?.materialScheme?.secondaryPalette?.tone(95)
+                    ?: android.graphics.Color.WHITE
+            } else {
                 context.getColor(com.android.internal.R.color.materialColorOnSurface)
-        }
+            }
+        val textFromColor = textViews.first().textColors.defaultColor
         val textColorAnimator = ValueAnimator.ofArgb(textFromColor, textTargetColor)
         textColorAnimator.duration = 200L
         textColorAnimator.addUpdateListener(
@@ -1226,6 +1259,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         }
 
         if (mExtendedIndication?.isSongSearching != true) {
+            stopSearchingAnimation()
             // The searching state hides this container and relies on a delayed animation to
             // bring it back. Make sure leaving that state never leaves it invisible.
             mAmbientIndicationCollapsedContainer.alpha = 1.0f
@@ -1233,19 +1267,33 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         }
 
         if (mUsingExtendedIndication && mExtendedIndication?.isSongSearching == true) {
-            mIconView.setImageDrawable(context.getDrawable(R.drawable.avd_nowplaying_searching))
+            stopSearchingAnimation()
+            val avdDrawable = context.getDrawable(R.drawable.avd_nowplaying_searching)?.mutate()
+            mIconView.setImageDrawable(avdDrawable)
             val iconDrawableNow = mIconView.drawable
             setContentDescriptionForOuterContainer()
-            if (iconDrawableNow is AnimatedVectorDrawable) {
-                iconDrawableNow.registerAnimationCallback(
+            if (
+                iconDrawableNow is AnimatedVectorDrawable &&
+                    !mDozing &&
+                    ValueAnimator.areAnimatorsEnabled()
+            ) {
+                val cb =
                     object : Animatable2.AnimationCallback() {
                         override fun onAnimationEnd(drawable: Drawable) {
-                            if (mIconView.drawable === drawable) {
+                            if (
+                                mSearchingAvd === drawable &&
+                                    mIconView.drawable === drawable &&
+                                    !mDozing &&
+                                    isAttachedToWindow &&
+                                    ValueAnimator.areAnimatorsEnabled()
+                            ) {
                                 iconDrawableNow.start()
                             }
                         }
                     }
-                )
+                mSearchingAvd = iconDrawableNow
+                mSearchingAvdCallback = cb
+                iconDrawableNow.registerAnimationCallback(cb)
                 iconDrawableNow.start()
             }
             if (!mIsCurrentlyInExpandedState) {
@@ -1316,17 +1364,11 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             if (iconDrawable is AnimatedVectorDrawable) {
                 iconDrawable.reset()
             }
-            val noop = Runnable { /* ExternalSyntheticLambda2: no-op */ }
-            val wrapped = mWakeLock?.wrap(noop) ?: noop
-            mHandler.post(wrapped)
             return
         }
 
         if (textCurrentlyVisible) {
             if (previousMode == mIndicationTextMode) {
-                val noop = Runnable { /* ExternalSyntheticLambda2: no-op */ }
-                val wrapped = mWakeLock?.wrap(noop) ?: noop
-                mHandler.post(wrapped)
                 return
             } else {
                 if (iconDrawable is AnimatedVectorDrawable) {

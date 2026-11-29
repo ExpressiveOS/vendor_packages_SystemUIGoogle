@@ -134,6 +134,7 @@ public final class CardRecyclerViewAdapter
         backgroundOutlineDrawable =
                 root.getContext().getDrawable(R.drawable.bg_non_remoteviews_card_outline);
         backgroundDrawable = root.getContext().getDrawable(R.drawable.bg_non_remoteviews_card);
+        currentBackgroundDrawable = backgroundDrawable;
         try {
             gradientDrawable = getSolidBackgroundDrawable();
         } catch (IllegalStateException e) {
@@ -150,7 +151,7 @@ public final class CardRecyclerViewAdapter
         primaryTextColor = attrColor;
         textColorOnBg = -1;
         currentTextColor = _isBackgroundEnabled ? -1 : attrColor;
-        configProvider = configProvider;
+        this.configProvider = configProvider;
         bgNonRemoteViewsHorizontalPadding =
                 root.getContext()
                         .getResources()
@@ -616,7 +617,10 @@ public final class CardRecyclerViewAdapter
 
         hasAodLockscreenTransition = aodTargets != lockscreenTargets;
         BcSmartspaceTemplateDataUtils.updateVisibility(
-                root, smartspaceTargets.isEmpty() ? View.GONE : View.VISIBLE);
+                root,
+                (smartspaceTargets.isEmpty() || root.isHiddenByPolicy())
+                        ? View.GONE
+                        : View.VISIBLE);
     }
 
     public final void setTargets(List<SmartspaceTarget> list, Runnable runnable) {

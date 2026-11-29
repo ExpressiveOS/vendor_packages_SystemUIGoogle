@@ -49,9 +49,14 @@ public class CombinedCardsTemplateCard extends BcSmartspaceCardSecondary {
             BcSmartspaceDataPlugin.SmartspaceEventNotifier eventNotifier,
             BcSmartspaceCardLoggingInfo loggingInfo) {
         reset(target.getSmartspaceTargetId());
+        if (!(target.getTemplateData() instanceof CombinedCardsTemplateData)) {
+            Log.w("CombinedCardsTemplateCard", "TemplateData is not CombinedCardsTemplateData");
+            return false;
+        }
         CombinedCardsTemplateData templateData =
                 (CombinedCardsTemplateData) target.getTemplateData();
         if (!BcSmartspaceCardLoggerUtil.containsValidTemplateType(templateData)
+                || templateData.getCombinedCardDataList() == null
                 || templateData.getCombinedCardDataList().isEmpty()) {
             Log.w(
                     "CombinedCardsTemplateCard",
@@ -74,15 +79,17 @@ public class CombinedCardsTemplateCard extends BcSmartspaceCardSecondary {
 
     @Override
     public void setTextColor(int color) {
-        if (mFirstSubCard.getChildCount() > 0) {
-            BcSmartspaceCardSecondary firstSubCard =
-                    (BcSmartspaceCardSecondary) mFirstSubCard.getChildAt(0);
-            firstSubCard.setTextColor(color);
+        if (mFirstSubCard != null && mFirstSubCard.getChildCount() > 0) {
+            View child = mFirstSubCard.getChildAt(0);
+            if (child instanceof BcSmartspaceCardSecondary) {
+                ((BcSmartspaceCardSecondary) child).setTextColor(color);
+            }
         }
-        if (mSecondSubCard.getChildCount() > 0) {
-            BcSmartspaceCardSecondary secondSubCard =
-                    (BcSmartspaceCardSecondary) mSecondSubCard.getChildAt(0);
-            secondSubCard.setTextColor(color);
+        if (mSecondSubCard != null && mSecondSubCard.getChildCount() > 0) {
+            View child = mSecondSubCard.getChildAt(0);
+            if (child instanceof BcSmartspaceCardSecondary) {
+                ((BcSmartspaceCardSecondary) child).setTextColor(color);
+            }
         }
     }
 
@@ -92,15 +99,15 @@ public class CombinedCardsTemplateCard extends BcSmartspaceCardSecondary {
             SmartspaceTarget target,
             BcSmartspaceDataPlugin.SmartspaceEventNotifier eventNotifier,
             BcSmartspaceCardLoggingInfo loggingInfo) {
-        if (templateData == null) {
+        if (container == null || templateData == null) {
             BcSmartspaceTemplateDataUtils.updateVisibility(container, View.GONE);
-            Log.w("CombinedCardsTemplateCard", "Sub-card templateData is null or empty");
+            Log.w("CombinedCardsTemplateCard", "Sub-card container or templateData is null");
             return false;
         }
         Integer subCardResId =
                 BcSmartspaceTemplateDataUtils.TEMPLATE_TYPE_TO_SECONDARY_CARD_RES.get(
                         templateData.getTemplateType());
-        if (subCardResId == 0) {
+        if (subCardResId == null || subCardResId == 0) {
             BcSmartspaceTemplateDataUtils.updateVisibility(container, View.GONE);
             Log.w("CombinedCardsTemplateCard", "Combined sub-card res is null. Cannot set it up");
             return false;

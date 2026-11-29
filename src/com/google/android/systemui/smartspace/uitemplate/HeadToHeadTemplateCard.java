@@ -55,6 +55,10 @@ public class HeadToHeadTemplateCard extends BcSmartspaceCardSecondary {
             SmartspaceTarget target,
             BcSmartspaceDataPlugin.SmartspaceEventNotifier eventNotifier,
             BcSmartspaceCardLoggingInfo loggingInfo) {
+        if (!(target.getTemplateData() instanceof HeadToHeadTemplateData)) {
+            Log.w("HeadToHeadTemplateCard", "TemplateData is not HeadToHeadTemplateData");
+            return false;
+        }
         HeadToHeadTemplateData templateData = (HeadToHeadTemplateData) target.getTemplateData();
         if (!BcSmartspaceCardLoggerUtil.containsValidTemplateType(templateData)) {
             Log.w(
@@ -136,8 +140,15 @@ public class HeadToHeadTemplateCard extends BcSmartspaceCardSecondary {
 
     @Override
     public final void setTextColor(int color) {
-        mFirstCompetitorText.setTextColor(color);
-        mSecondCompetitorText.setTextColor(color);
+        if (mHeadToHeadTitle != null) {
+            mHeadToHeadTitle.setTextColor(color);
+        }
+        if (mFirstCompetitorText != null) {
+            mFirstCompetitorText.setTextColor(color);
+        }
+        if (mSecondCompetitorText != null) {
+            mSecondCompetitorText.setTextColor(color);
+        }
     }
 
     public HeadToHeadTemplateCard(Context context, AttributeSet attrs) {

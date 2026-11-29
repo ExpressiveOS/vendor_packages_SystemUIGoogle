@@ -16,6 +16,8 @@ import android.media.musicrecognition.MusicRecognitionManager
 import android.media.musicrecognition.RecognitionRequest
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.UserHandle
@@ -52,12 +54,13 @@ class NonPixelAmbientIndicationService(
     private val backgroundExecutor: Executor,
 ) : BroadcastReceiver(), MusicRecognitionManager.RecognitionCallback {
 
-    var started: Boolean = false
-    private var isPeriodicSearch: Boolean = false
+    @Volatile var started: Boolean = false
+    @Volatile private var isPeriodicSearch: Boolean = false
     private var activeRecognitionJob: Job? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val hybridEngine by lazy { HybridMusicRecognitionEngine(context) }
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private var consecutiveSilentPasses: Int = 0
+    @Volatile private var consecutiveSilentPasses: Int = 0
 
     internal val callback: KeyguardUpdateMonitorCallback =
         object : KeyguardUpdateMonitorCallback() {
@@ -76,6 +79,20 @@ class NonPixelAmbientIndicationService(
 
             override fun onDreamingStateChanged(dreaming: Boolean) {
                 if (dreaming && isContinuousRecognitionEnabled()) {
+                    scheduleNextPeriodicRecognition(20000L)
+                } else if (!dreaming && !isInteractiveOrDreaming()) {
+                    cancelPeriodicRecognition()
+                }
+            }
+
+            override fun onStartedGoingToSleep(why: Int) {
+                if (!keyguardUpdateMonitor.isDreaming) {
+                    cancelPeriodicRecognition()
+                }
+            }
+
+            override fun onStartedWakingUp() {
+                if (keyguardUpdateMonitor.isKeyguardVisible && isContinuousRecognitionEnabled()) {
                     scheduleNextPeriodicRecognition(20000L)
                 }
             }
@@ -204,9 +221,14 @@ class NonPixelAmbientIndicationService(
         }
     }
 
+    private fun isInteractiveOrDreaming(): Boolean {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return (powerManager?.isInteractive == true) || keyguardUpdateMonitor.isDreaming
+    }
+
     private fun scheduleNextPeriodicRecognition(delayMillis: Long? = null) {
         cancelPeriodicRecognition()
-        if (!isContinuousRecognitionEnabled()) {
+        if (!isContinuousRecognitionEnabled() || !isInteractiveOrDreaming()) {
             return
         }
         val actualDelay = delayMillis ?: when {
@@ -216,14 +238,8 @@ class NonPixelAmbientIndicationService(
             consecutiveSilentPasses == 3 -> 600000L
             else -> 900000L
         }
-        val isAodOrKeyguard = keyguardUpdateMonitor.isKeyguardVisible || keyguardUpdateMonitor.isDreaming
-        val alarmType = if (isAodOrKeyguard) {
-            AlarmManager.ELAPSED_REALTIME_WAKEUP
-        } else {
-            AlarmManager.ELAPSED_REALTIME
-        }
         alarmManager.setWindow(
-            alarmType,
+            AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + actualDelay,
             30000L,
             TAG_PERIODIC,
@@ -243,8 +259,10 @@ class NonPixelAmbientIndicationService(
         if (!keyguardUpdateMonitor.isKeyguardVisible && !keyguardUpdateMonitor.isDreaming) {
             return
         }
-
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (powerManager?.isInteractive != true && !keyguardUpdateMonitor.isDreaming) {
+            return
+        }
         if (powerManager?.isPowerSaveMode == true) {
             scheduleNextPeriodicRecognition(600000L)
             return
@@ -272,22 +290,24 @@ class NonPixelAmbientIndicationService(
         activeRecognitionJob = serviceScope.launch {
             try {
                 val result = hybridEngine.recognize(durationSeconds = 6, abortOnSilence = true)
-                if (result != null && !isDevicePlayingMusic()) {
-                    consecutiveSilentPasses = 0
-                    withContext(Dispatchers.Main) {
+                withContext(Dispatchers.Main) {
+                    if (result != null && !isDevicePlayingMusic()) {
+                        consecutiveSilentPasses = 0
                         handleEngineResult(result)
+                    } else {
+                        isPeriodicSearch = false
+                        consecutiveSilentPasses++
+                        scheduleNextPeriodicRecognition()
                     }
-                } else {
-                    isPeriodicSearch = false
-                    consecutiveSilentPasses++
-                    scheduleNextPeriodicRecognition()
                 }
             } catch (e: CancellationException) {
                 // Cancelled for another recognition
             } catch (e: Exception) {
-                isPeriodicSearch = false
-                consecutiveSilentPasses++
-                scheduleNextPeriodicRecognition()
+                withContext(Dispatchers.Main) {
+                    isPeriodicSearch = false
+                    consecutiveSilentPasses++
+                    scheduleNextPeriodicRecognition()
+                }
             }
         }
     }
@@ -422,7 +442,7 @@ class NonPixelAmbientIndicationService(
 
         alarmManager.cancel(hideIndicationListener)
         alarmManager.setExact(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + SEARCH_TIMEOUT_MILLIS,
             TAG,
             hideIndicationListener,
@@ -497,7 +517,7 @@ class NonPixelAmbientIndicationService(
         )
 
         alarmManager.setExact(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + DEFAULT_TTL_MILLIS,
             TAG,
             hideIndicationListener,
@@ -581,7 +601,7 @@ class NonPixelAmbientIndicationService(
         }
 
         alarmManager.setExact(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + ttlMillis,
             TAG,
             hideIndicationListener,
@@ -643,7 +663,7 @@ class NonPixelAmbientIndicationService(
         )
 
         alarmManager.setExact(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + ttlMillis,
             TAG,
             hideIndicationListener,
@@ -663,6 +683,10 @@ class NonPixelAmbientIndicationService(
         result: MediaMetadata,
         extras: Bundle?,
     ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { onRecognitionSucceeded(recognitionRequest, result, extras) }
+            return
+        }
         isPeriodicSearch = false
         val songTitle = result.getString(MediaMetadata.METADATA_KEY_TITLE)
         val artistName = result.getString(MediaMetadata.METADATA_KEY_ARTIST)
@@ -708,7 +732,7 @@ class NonPixelAmbientIndicationService(
         )
 
         alarmManager.setExact(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + DEFAULT_TTL_MILLIS,
             TAG,
             hideIndicationListener,
@@ -737,7 +761,7 @@ class NonPixelAmbientIndicationService(
         )
 
         alarmManager.setExact(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + 5000L,
             TAG,
             hideIndicationListener,
@@ -749,6 +773,10 @@ class NonPixelAmbientIndicationService(
         recognitionRequest: RecognitionRequest,
         failureCode: Int,
     ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { onRecognitionFailed(recognitionRequest, failureCode) }
+            return
+        }
         isPeriodicSearch = false
         scheduleNextPeriodicRecognition(PERIODIC_INTERVAL_MILLIS)
     }

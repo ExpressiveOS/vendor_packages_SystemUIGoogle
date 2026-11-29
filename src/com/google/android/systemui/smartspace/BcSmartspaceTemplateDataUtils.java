@@ -39,6 +39,7 @@ public abstract class BcSmartspaceTemplateDataUtils {
         if (icon == null) {
             Log.w("BcSmartspaceTemplateDataUtils", "Cannot set. The given icon is null");
             updateVisibility(imageView, View.GONE);
+            return;
         }
         imageView.setImageIcon(icon.getIcon());
         if (icon.getContentDescription() != null) {

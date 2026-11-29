@@ -125,11 +125,16 @@ public class BcSmartspaceCardDoorbell extends BcSmartspaceCardGenericImage {
         SmartspaceAction baseAction = target.getBaseAction();
         Bundle extras = baseAction != null ? baseAction.getExtras() : null;
 
+        List<SmartspaceAction> iconGrid = target.getIconGrid();
         List<Uri> imageUris =
-                target.getIconGrid().stream()
-                        .filter(action -> action.getExtras().containsKey("imageUri"))
-                        .map(action -> Uri.parse(action.getExtras().getString("imageUri")))
-                        .collect(Collectors.toList());
+                iconGrid == null
+                        ? java.util.Collections.emptyList()
+                        : iconGrid.stream()
+                                .filter(action -> action != null && action.getExtras() != null)
+                                .map(action -> action.getExtras().getString("imageUri"))
+                                .filter(uriStr -> uriStr != null && !uriStr.isEmpty())
+                                .map(Uri::parse)
+                                .collect(Collectors.toList());
 
         if (!imageUris.isEmpty()) {
             if (extras != null && extras.containsKey("frameDurationMs")) {
@@ -195,17 +200,24 @@ public class BcSmartspaceCardDoorbell extends BcSmartspaceCardGenericImage {
             Log.d(TAG, "imageUri is set");
             return true;
         } else if (extras != null && extras.containsKey("imageBitmap")) {
-            Bitmap bitmap = (Bitmap) extras.get("imageBitmap");
+            Bitmap bitmap = extras.getParcelable("imageBitmap", Bitmap.class);
             maybeResetImageView(target);
             BcSmartspaceTemplateDataUtils.updateVisibility(mImageView, View.VISIBLE);
 
-            if (bitmap != null && bitmap.getHeight() != 0) {
+            if (bitmap != null
+                    && !bitmap.isRecycled()
+                    && bitmap.getWidth() > 0
+                    && bitmap.getHeight() > 0) {
                 int height =
-                        (int) getResources().getDimension(R.dimen.enhanced_smartspace_card_height);
+                        Math.max(
+                                1,
+                                (int)
+                                        getResources()
+                                                .getDimension(
+                                                        R.dimen.enhanced_smartspace_card_height));
                 float aspectRatio = (float) bitmap.getWidth() / bitmap.getHeight();
-                bitmap =
-                        Bitmap.createScaledBitmap(
-                                bitmap, (int) (height * aspectRatio), height, true);
+                int scaledWidth = Math.max(1, (int) (height * aspectRatio));
+                bitmap = Bitmap.createScaledBitmap(bitmap, scaledWidth, height, true);
 
                 RoundedBitmapDrawable drawable =
                         RoundedBitmapDrawableFactory.create(getResources(), bitmap);
@@ -253,12 +265,15 @@ public class BcSmartspaceCardDoorbell extends BcSmartspaceCardGenericImage {
                 mLoadingIcon.setImageDrawable(getContext().getDrawable(R.drawable.videocam_off));
                 iconVisible = true;
             } else if (state == 4 && extras.containsKey("loadingScreenIcon")) {
-                mLoadingIcon.setImageBitmap((Bitmap) extras.get("loadingScreenIcon"));
-                if (extras.getBoolean("tintLoadingIcon", false)) {
-                    mLoadingIcon.setColorFilter(
-                            getContext().getColor(R.color.smartspace_button_text));
+                Bitmap loadingIcon = extras.getParcelable("loadingScreenIcon", Bitmap.class);
+                if (loadingIcon != null) {
+                    mLoadingIcon.setImageBitmap(loadingIcon);
+                    if (extras.getBoolean("tintLoadingIcon", false)) {
+                        mLoadingIcon.setColorFilter(
+                                getContext().getColor(R.color.smartspace_button_text));
+                    }
+                    iconVisible = true;
                 }
-                iconVisible = true;
             }
 
             maybeUpdateLayoutWidth(extras, mLoadingIcon, "loadingIconWidth");

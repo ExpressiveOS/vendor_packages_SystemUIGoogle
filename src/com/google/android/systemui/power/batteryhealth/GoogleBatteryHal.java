@@ -22,6 +22,7 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
 import android.os.ServiceManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -60,11 +61,40 @@ final class GoogleBatteryHal {
         return ServiceManager.isDeclared(INSTANCE);
     }
 
-    private static IBinder getService() {
-        if (!isDeclared()) {
+    private static final long SERVICE_WAIT_TIMEOUT_MS = 3000L;
+    private static final long SERVICE_WAIT_POLL_MS = 100L;
+
+    /**
+     * Bounded lookup for a declared AIDL HAL service using checkService() with a <=3s retry
+     * budget instead of unbounded ServiceManager.waitForDeclaredService().
+     */
+    static IBinder waitForServiceBounded(String instanceName) {
+        if (!ServiceManager.isDeclared(instanceName)) {
             return null;
         }
-        return Binder.allowBlocking(ServiceManager.waitForDeclaredService(INSTANCE));
+        IBinder binder = ServiceManager.checkService(instanceName);
+        if (binder != null) {
+            return Binder.allowBlocking(binder);
+        }
+        final long deadline = SystemClock.elapsedRealtime() + SERVICE_WAIT_TIMEOUT_MS;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try {
+                Thread.sleep(SERVICE_WAIT_POLL_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+            binder = ServiceManager.checkService(instanceName);
+            if (binder != null) {
+                return Binder.allowBlocking(binder);
+            }
+        }
+        Log.w(TAG, "Timed out waiting for HAL service: " + instanceName);
+        return null;
+    }
+
+    private static IBinder getService() {
+        return waitForServiceBounded(INSTANCE);
     }
 
     private static int queryInt(IBinder hal, int transactionCode, String name) {
@@ -176,7 +206,7 @@ final class GoogleBatteryHal {
         final Parcel data = Parcel.obtain();
         final Parcel reply = Parcel.obtain();
         try {
-            final IBinder hal = Binder.allowBlocking(ServiceManager.waitForDeclaredService(INSTANCE));
+            final IBinder hal = waitForServiceBounded(INSTANCE);
             if (hal == null) {
                 Log.w(TAG, "GoogleBattery: " + INSTANCE + " not running");
                 return false;

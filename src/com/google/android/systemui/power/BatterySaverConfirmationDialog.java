@@ -19,6 +19,7 @@ import com.android.systemui.animation.ActivityTransitionAnimator;
 import com.android.systemui.animation.DialogTransitionAnimator;
 import com.android.systemui.animation.Expandable;
 import com.android.systemui.plugins.ActivityStarter;
+import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor;
 import com.android.systemui.statusbar.phone.SystemUIDialog;
 
@@ -34,6 +35,7 @@ public class BatterySaverConfirmationDialog {
     private final DialogTransitionAnimator mDialogTransitionAnimator;
     private final SystemUIDialog.Factory mSystemUIDialogFactory;
     private final ShadeDialogContextInteractor mShadeDialogContextInteractor;
+    private final UserTracker mUserTracker;
 
     private SystemUIDialog mConfirmationDialog;
     private boolean mIsStandardMode = true;
@@ -45,13 +47,15 @@ public class BatterySaverConfirmationDialog {
             UiEventLogger uiEventLogger,
             DialogTransitionAnimator dialogTransitionAnimator,
             SystemUIDialog.Factory systemUIDialogFactory,
-            ShadeDialogContextInteractor shadeDialogContextInteractor) {
+            ShadeDialogContextInteractor shadeDialogContextInteractor,
+            UserTracker userTracker) {
         mApplicationContext = context;
         mActivityStarter = activityStarter;
         mUiEventLogger = uiEventLogger;
         mDialogTransitionAnimator = dialogTransitionAnimator;
         mSystemUIDialogFactory = systemUIDialogFactory;
         mShadeDialogContextInteractor = shadeDialogContextInteractor;
+        mUserTracker = userTracker;
     }
 
     public void show(@Nullable Expandable expandable) {
@@ -117,21 +121,25 @@ public class BatterySaverConfirmationDialog {
                 (dialog, which) -> {
                     log(BatteryMetricEvent.SAVER_CONFIRMATION_DIALOG_TURN_ON);
                     dialog.dismiss();
+                    final boolean isStandardMode = mIsStandardMode;
+                    final int userId = mUserTracker.getUserId();
                     AsyncTask.execute(
                             () -> {
-                                if (!mIsStandardMode) {
+                                if (!isStandardMode) {
                                     PowerUtils.applyExtremeSaverMode(mApplicationContext);
                                 }
                                 BatterySaverUtils.setPowerSaveMode(
                                         mApplicationContext, true, false, 1);
-                                Settings.Secure.putInt(
+                                Settings.Secure.putIntForUser(
                                         mApplicationContext.getContentResolver(),
                                         Settings.Secure.LOW_POWER_WARNING_ACKNOWLEDGED,
-                                        1);
-                                Settings.Secure.putInt(
+                                        1,
+                                        userId);
+                                Settings.Secure.putIntForUser(
                                         mApplicationContext.getContentResolver(),
                                         Settings.Secure.EXTRA_LOW_POWER_WARNING_ACKNOWLEDGED,
-                                        1);
+                                        1,
+                                        userId);
                             });
                 });
 

@@ -111,17 +111,27 @@ object AmbientIndicationAnimationHelper {
         drawable.alpha = 0
         imageView.setImageDrawable(drawable)
 
-        val layerDrawable = drawable as LayerDrawable
         val springForce = AmbientIndicationAnimationUtils.slowEffectsSpec
-
-        AmbientIndicationAnimationUtils.animateLayeredDrawableAlpha(
-            layerDrawable,
-            imageView,
-            255,
-            null,
-            Runnable { Trace.endAsyncSection("bind_artwork", 3) },
-            springForce,
-        )
+        val layerDrawable = drawable as? LayerDrawable
+        if (layerDrawable != null) {
+            AmbientIndicationAnimationUtils.animateLayeredDrawableAlpha(
+                layerDrawable,
+                imageView,
+                255,
+                null,
+                Runnable { Trace.endAsyncSection("bind_artwork", 3) },
+                springForce,
+            )
+        } else {
+            AmbientIndicationAnimationUtils.animateDrawableAlpha(
+                drawable,
+                imageView,
+                255,
+                null,
+                Runnable { Trace.endAsyncSection("bind_artwork", 3) },
+                springForce,
+            )
+        }
 
         val spatialSpringForce = AmbientIndicationAnimationUtils.defaultSpatialSpec
         val scaleAnimation = SpringAnimation(imageView, DynamicAnimation.SCALE_X, 1.05f)
@@ -369,11 +379,11 @@ object AmbientIndicationAnimationHelper {
     }
 
     fun setGradientDrawableColor(drawable: Any, color: Int) {
-        (drawable as GradientDrawable).setColor(color)
+        (drawable as? GradientDrawable)?.setColor(color)
     }
 
     fun setColorDrawableColor(drawable: Any, color: Int) {
-        (drawable as ColorDrawable).color = color
+        (drawable as? ColorDrawable)?.let { it.color = color }
     }
 
     fun getBackgroundColor(view: View): Int {

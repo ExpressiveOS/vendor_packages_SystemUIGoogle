@@ -100,7 +100,7 @@ public class BcSmartspaceCardWeatherForecast extends BcSmartspaceCardSecondary {
         }
 
         if (extras.containsKey("weatherIcons")) {
-            Bitmap[] bitmapArr = (Bitmap[]) extras.get("weatherIcons");
+            Bitmap[] bitmapArr = extras.getParcelableArray("weatherIcons", Bitmap.class);
             if (bitmapArr == null) {
                 Log.w("BcSmartspaceCardWeatherForecast", "Weather icons array is null.");
             } else {

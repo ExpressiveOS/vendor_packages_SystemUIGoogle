@@ -19,14 +19,20 @@ package com.google.android.systemui.power.batteryhealth;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.util.Log;
 
 /**
  * Re-applies "Limit to 80%" through vendor.expressiveos.health (Pixel 7/8) or
  * Google's battery HAL (Pixel 11) after boot (both HALs reset charging limits on reboot).
  */
 public class ChargeLimitBootReceiver extends BroadcastReceiver {
+    private static final String TAG = "ChargeLimitBootReceiver";
+
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (intent == null) {
+            return;
+        }
         final String action = intent.getAction();
         if (!Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
                 && !Intent.ACTION_BOOT_COMPLETED.equals(action)) {
@@ -37,6 +43,8 @@ public class ChargeLimitBootReceiver extends BroadcastReceiver {
         new Thread(() -> {
             try {
                 GoogleBatteryHal.reapply(app);
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to reapply charge limit at boot", t);
             } finally {
                 result.finish();
             }

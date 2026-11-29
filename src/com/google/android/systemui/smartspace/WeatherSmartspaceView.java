@@ -124,6 +124,9 @@ public class WeatherSmartspaceView extends LinearLayout
 
     @Override
     public final void onSmartspaceTargetsUpdated(List<? extends Parcelable> targets) {
+        if (targets == null || mView == null) {
+            return;
+        }
         List<SmartspaceTarget> smartspaceTargets =
                 targets.stream()
                         .filter(t -> t instanceof SmartspaceTarget)
@@ -165,7 +168,8 @@ public class WeatherSmartspaceView extends LinearLayout
                 if (headerAction == null) {
                     Log.d("WeatherSmartspaceView", "Passed-in header action is null");
                 } else {
-                    mView.setText(headerAction.getTitle().toString());
+                    CharSequence title = headerAction.getTitle();
+                    mView.setText(title != null ? title.toString() : "");
                     mView.setCompoundDrawablesRelative(null, null, null, null);
                     mIconDrawable.setIcon(
                             BcSmartSpaceUtil.getIconDrawableWithCustomSize(
@@ -254,7 +258,9 @@ public class WeatherSmartspaceView extends LinearLayout
     @Override
     public final void setDozeAmount(float dozeAmount) {
         mDozeAmount = dozeAmount;
-        mView.setTextColor(ColorUtils.blendARGB(mPrimaryTextColor, -1, dozeAmount));
+        if (mView != null) {
+            mView.setTextColor(ColorUtils.blendARGB(mPrimaryTextColor, -1, dozeAmount));
+        }
         int loggingSurface = BcSmartSpaceUtil.getLoggingDisplaySurface(mUiSurface, mDozeAmount);
         if (mLoggingInfo == null || loggingSurface == -1) {
             return;
@@ -295,7 +301,9 @@ public class WeatherSmartspaceView extends LinearLayout
     @Override
     public final void setPrimaryTextColor(int color) {
         mPrimaryTextColor = color;
-        mView.setTextColor(ColorUtils.blendARGB(color, -1, mDozeAmount));
+        if (mView != null) {
+            mView.setTextColor(ColorUtils.blendARGB(color, -1, mDozeAmount));
+        }
     }
 
     @Override

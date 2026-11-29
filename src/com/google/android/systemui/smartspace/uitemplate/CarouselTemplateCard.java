@@ -82,6 +82,10 @@ public class CarouselTemplateCard extends BcSmartspaceCardSecondary {
             SmartspaceTarget target,
             BcSmartspaceDataPlugin.SmartspaceEventNotifier eventNotifier,
             BcSmartspaceCardLoggingInfo loggingInfo) {
+        if (!(target.getTemplateData() instanceof CarouselTemplateData)) {
+            Log.w("CarouselTemplateCard", "TemplateData is not CarouselTemplateData");
+            return false;
+        }
         CarouselTemplateData templateData = (CarouselTemplateData) target.getTemplateData();
         if (!BcSmartspaceCardLoggerUtil.containsValidTemplateType(templateData)
                 || templateData.getCarouselItems() == null) {
@@ -90,41 +94,56 @@ public class CarouselTemplateCard extends BcSmartspaceCardSecondary {
                     "CarouselTemplateData is null or has no CarouselItem or invalid template type");
             return false;
         }
-        List<CarouselTemplateData.CarouselItem> carouselItems = templateData.getCarouselItems();
-        long validItemsCount =
-                carouselItems.stream()
+        List<CarouselTemplateData.CarouselItem> filteredItems =
+                templateData.getCarouselItems().stream()
                         .filter(
                                 item ->
-                                        item.getImage() != null
+                                        item != null
+                                                && item.getImage() != null
                                                 && item.getLowerText() != null
                                                 && item.getUpperText() != null)
-                        .count();
-        int validItems = (int) validItemsCount;
-        if (validItems < 4) {
-            Log.w("CarouselTemplateCard", "Hiding " + (4 - validItems) + " incomplete column(s).");
-            for (int i = 0; i < 4; i++) {
-                BcSmartspaceTemplateDataUtils.updateVisibility(
-                        getChildAt(i), i <= (3 - (4 - validItems)) ? View.VISIBLE : View.GONE);
-            }
-            ((ConstraintLayout.LayoutParams) ((ConstraintLayout) getChildAt(0)).getLayoutParams())
-                            .horizontalChainStyle =
-                    (4 - validItems) == 0 ? 1 : 0;
+                        .collect(java.util.stream.Collectors.toList());
+        int maxColumns = Math.min(4, getChildCount());
+        int visibleCount = Math.min(filteredItems.size(), maxColumns);
+        if (visibleCount == 0) {
+            return false;
         }
-        for (int i = 0; i < validItems; i++) {
-            TextView upperText = getChildAt(i).findViewById(R.id.upper_text);
-            ImageView icon = getChildAt(i).findViewById(R.id.icon);
-            TextView lowerText = getChildAt(i).findViewById(R.id.lower_text);
-            BcSmartspaceTemplateDataUtils.setText(
-                    upperText,
-                    ((CarouselTemplateData.CarouselItem) carouselItems.get(i)).getUpperText());
+        if (visibleCount < maxColumns) {
+            Log.w(
+                    "CarouselTemplateCard",
+                    "Hiding " + (maxColumns - visibleCount) + " incomplete column(s).");
+        }
+        for (int i = 0; i < maxColumns; i++) {
+            BcSmartspaceTemplateDataUtils.updateVisibility(
+                    getChildAt(i), i < visibleCount ? View.VISIBLE : View.GONE);
+        }
+        if (maxColumns > 0
+                && getChildAt(0).getLayoutParams() instanceof ConstraintLayout.LayoutParams) {
+            ((ConstraintLayout.LayoutParams) getChildAt(0).getLayoutParams())
+                    .horizontalChainStyle = visibleCount == 4 ? 1 : 0;
+        }
+        for (int i = 0; i < visibleCount; i++) {
+            View column = getChildAt(i);
+            CarouselTemplateData.CarouselItem item = filteredItems.get(i);
+            TextView upperText = column.findViewById(R.id.upper_text);
+            ImageView icon = column.findViewById(R.id.icon);
+            TextView lowerText = column.findViewById(R.id.lower_text);
+            BcSmartspaceTemplateDataUtils.setText(upperText, item.getUpperText());
             BcSmartspaceTemplateDataUtils.updateVisibility(upperText, View.VISIBLE);
-            BcSmartspaceTemplateDataUtils.setIcon(
-                    icon, ((CarouselTemplateData.CarouselItem) carouselItems.get(i)).getImage());
+            BcSmartspaceTemplateDataUtils.setIcon(icon, item.getImage());
             BcSmartspaceTemplateDataUtils.updateVisibility(icon, View.VISIBLE);
-            BcSmartspaceTemplateDataUtils.setText(
-                    lowerText,
-                    ((CarouselTemplateData.CarouselItem) carouselItems.get(i)).getLowerText());
+            BcSmartspaceTemplateDataUtils.setText(lowerText, item.getLowerText());
             BcSmartspaceTemplateDataUtils.updateVisibility(lowerText, View.VISIBLE);
+            if (item.getTapAction() != null) {
+                BcSmartSpaceUtil.setOnClickListener(
+                        column,
+                        target,
+                        item.getTapAction(),
+                        eventNotifier,
+                        "CarouselTemplateCard",
+                        loggingInfo,
+                        i + 1);
+            }
         }
         if (templateData.getCarouselAction() != null) {
             BcSmartSpaceUtil.setOnClickListener(
@@ -136,18 +155,6 @@ public class CarouselTemplateCard extends BcSmartspaceCardSecondary {
                     loggingInfo,
                     0);
         }
-        for (CarouselTemplateData.CarouselItem item : templateData.getCarouselItems()) {
-            if (item.getTapAction() != null) {
-                BcSmartSpaceUtil.setOnClickListener(
-                        this,
-                        target,
-                        item.getTapAction(),
-                        eventNotifier,
-                        "CarouselTemplateCard",
-                        loggingInfo,
-                        0);
-            }
-        }
         return true;
     }
 
@@ -156,9 +163,13 @@ public class CarouselTemplateCard extends BcSmartspaceCardSecondary {
         for (int i = 0; i < getChildCount(); i++) {
             View column = getChildAt(i);
             TextView upperText = column.findViewById(R.id.upper_text);
-            upperText.setTextColor(color);
+            if (upperText != null) {
+                upperText.setTextColor(color);
+            }
             TextView lowerText = column.findViewById(R.id.lower_text);
-            lowerText.setTextColor(color);
+            if (lowerText != null) {
+                lowerText.setTextColor(color);
+            }
         }
     }
 

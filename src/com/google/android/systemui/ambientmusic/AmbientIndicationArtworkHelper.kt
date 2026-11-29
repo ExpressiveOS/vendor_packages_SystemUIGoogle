@@ -18,17 +18,27 @@ import com.android.systemui.graphics.ImageLoader
 import com.android.systemui.monet.ColorScheme
 import com.android.systemui.util.getColorWithAlpha
 import com.google.android.systemui.res.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 object AmbientIndicationArtworkHelper {
 
     private const val TAG = "AmbientArtwork"
     private const val ART_HTTP_CONNECT_MS = 5000
     private const val ART_HTTP_READ_MS = 5000
+    private const val MAX_REMOTE_BYTES = 2 * 1024 * 1024 // 2 MiB
+
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.w(TAG, "Artwork processing failed", throwable)
+    }
+
+    private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     @JvmField @Volatile var lastArtworkResult: ArtworkResult? = null
 
@@ -54,58 +64,113 @@ object AmbientIndicationArtworkHelper {
                 smallIcon: Drawable?,
             ) -> Unit,
     ) {
-        if (albumArtUri == null) {
-            mainHandler.post { callback(null, null, null, null) }
+        if (albumArtUri == null || targetWidth <= 0 || targetHeight <= 0) {
+            mainHandler.post { callback(null, null, albumArtUri, null) }
             return
         }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            val bitmap =
-                if (albumArtUri.scheme == "http" || albumArtUri.scheme == "https") {
-                    loadRemoteBitmap(albumArtUri)
-                } else {
-                    imageLoader.loadBitmapSync(
-                        ImageLoader.Uri(albumArtUri),
-                        targetWidth,
-                        targetWidth,
-                        android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE,
-                    )
+        artworkScope.launch {
+            try {
+                val scheme = albumArtUri.scheme
+                val bitmap =
+                    when {
+                        scheme.equals("https", ignoreCase = true) ->
+                            loadRemoteBitmap(albumArtUri, targetWidth, targetHeight)
+                        scheme.equals("http", ignoreCase = true) -> {
+                            Log.w(TAG, "Rejecting non-HTTPS album art URI")
+                            null
+                        }
+                        else ->
+                            imageLoader.loadBitmapSync(
+                                ImageLoader.Uri(albumArtUri),
+                                targetWidth,
+                                targetHeight,
+                                android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE,
+                            )
+                    }
+
+                if (bitmap == null) {
+                    mainHandler.post { callback(null, null, albumArtUri, null) }
+                    return@launch
                 }
 
-            if (bitmap == null) {
+                processBitmap(
+                    context,
+                    bitmap,
+                    albumArtUri,
+                    targetWidth,
+                    targetHeight,
+                    mainHandler,
+                    callback,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to process album art for $albumArtUri", e)
                 mainHandler.post { callback(null, null, albumArtUri, null) }
-                return@launch
             }
-
-            processBitmap(
-                context,
-                bitmap,
-                albumArtUri,
-                targetWidth,
-                targetHeight,
-                mainHandler,
-                callback,
-            )
         }
     }
 
     /**
      * ImageLoader only decodes through ContentResolver, so it cannot open the https cover URL that
-     * online recognition returns. Fetch it directly, the same way the dynamic bar's Now Playing
-     * pill does for its fallback cover lookup.
+     * online recognition returns. Fetch it directly over HTTPS with a 2 MiB size cap and
+     * inSampleSize subsampling.
      */
-    private fun loadRemoteBitmap(uri: Uri): Bitmap? {
+    private fun loadRemoteBitmap(uri: Uri, targetWidth: Int, targetHeight: Int): Bitmap? {
+        if (!uri.scheme.equals("https", ignoreCase = true)) {
+            return null
+        }
         var connection: HttpURLConnection? = null
         return try {
+            val url = URL(uri.toString())
+            if (!url.protocol.equals("https", ignoreCase = true)) {
+                return null
+            }
             connection =
-                (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                (url.openConnection() as? HttpURLConnection)?.apply {
                     connectTimeout = ART_HTTP_CONNECT_MS
                     readTimeout = ART_HTTP_READ_MS
                     requestMethod = "GET"
-                }
+                } ?: return null
             if (connection.responseCode !in 200..299) return null
-            val bytes = connection.inputStream.use { it.readBytes() }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (!connection.url.protocol.equals("https", ignoreCase = true)) return null
+            if (connection.contentLengthLong > MAX_REMOTE_BYTES) {
+                Log.w(TAG, "Remote album art exceeds max size: ${connection.contentLengthLong}")
+                return null
+            }
+            val bytes =
+                connection.inputStream.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read == -1) break
+                        total += read
+                        if (total > MAX_REMOTE_BYTES) {
+                            Log.w(TAG, "Remote album art stream exceeded $MAX_REMOTE_BYTES bytes")
+                            return null
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val reqMax = maxOf(targetWidth, targetHeight, 1)
+            var sampleSize = 1
+            while (
+                bounds.outWidth / (sampleSize * 2) >= reqMax &&
+                    bounds.outHeight / (sampleSize * 2) >= reqMax
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts =
+                BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
         } catch (e: Exception) {
             Log.w(TAG, "Remote album art failed for $uri", e)
             null
@@ -129,15 +194,22 @@ object AmbientIndicationArtworkHelper {
                 smallIcon: Drawable?,
             ) -> Unit,
     ) {
+        if (targetWidth <= 0 || targetHeight <= 0 || bitmap.width <= 0 || bitmap.height <= 0) {
+            bitmap.recycle()
+            mainHandler.post { callback(null, null, albumArtUri, null) }
+            return
+        }
+
         val wallpaperColors = WallpaperColors.fromBitmap(bitmap)
         if (wallpaperColors == null) {
+            bitmap.recycle()
             mainHandler.post { callback(null, null, albumArtUri, null) }
             return
         }
 
         val colorScheme = ColorScheme(wallpaperColors, false, ThemeStyle.CONTENT)
 
-        val iconSizePx = (48f * context.resources.displayMetrics.density).toInt()
+        val iconSizePx = maxOf(1, (48f * context.resources.displayMetrics.density).toInt())
         val smallIconBitmap = Bitmap.createScaledBitmap(bitmap, iconSizePx, iconSizePx, true)
         val smallIcon = BitmapDrawable(context.resources, smallIconBitmap)
 
@@ -158,22 +230,31 @@ object AmbientIndicationArtworkHelper {
 
         val artworkDrawable = BitmapDrawable(context.resources, artworkBitmap)
 
-        val drawable = context.getDrawable(com.android.systemui.res.R.drawable.qs_media_scrim)
-        val scrimDrawable = (if (drawable != null) drawable.mutate() else null) as GradientDrawable
-        val secondaryTone20 = colorScheme.materialScheme.secondaryPalette.tone(20)
-        scrimDrawable.setColors(
-            intArrayOf(
-                getColorWithAlpha(secondaryTone20, 0.65f),
-                getColorWithAlpha(secondaryTone20, 0.75f),
-            )
-        )
+        val scrimDrawable =
+            context.getDrawable(com.android.systemui.res.R.drawable.qs_media_scrim)?.mutate()
+                as? GradientDrawable
+        val layers =
+            if (scrimDrawable != null) {
+                val secondaryTone20 = colorScheme.materialScheme.secondaryPalette.tone(20)
+                scrimDrawable.setColors(
+                    intArrayOf(
+                        getColorWithAlpha(secondaryTone20, 0.65f),
+                        getColorWithAlpha(secondaryTone20, 0.75f),
+                    )
+                )
+                arrayOf<Drawable>(artworkDrawable, scrimDrawable)
+            } else {
+                arrayOf<Drawable>(artworkDrawable)
+            }
 
-        val layeredArtwork = LayerDrawable(arrayOf(artworkDrawable, scrimDrawable))
+        val layeredArtwork = LayerDrawable(layers)
 
         val result = ArtworkResult(albumArtUri, layeredArtwork, colorScheme, smallIcon)
         lastArtworkResult = result
 
-        bitmap.recycle()
+        if (smallIconBitmap !== bitmap) {
+            bitmap.recycle()
+        }
 
         mainHandler.post { callback(layeredArtwork, colorScheme, albumArtUri, smallIcon) }
     }
