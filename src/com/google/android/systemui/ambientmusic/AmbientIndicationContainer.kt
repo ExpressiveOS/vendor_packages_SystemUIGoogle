@@ -1,5 +1,6 @@
 package com.google.android.systemui.ambientmusic
 
+import com.android.systemui.media.remedia.data.model.MediaDataUtils
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
@@ -359,7 +360,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         if (mMediaPlaybackState != state) {
             mMediaPlaybackState = state
             // Playback clears a recognition result, but lyrics are shown because of it.
-            if (NotificationMediaManager.isPlayingState(state) && !mShowingLyrics) {
+            if (MediaDataUtils.isPlayingState(state) && !mShowingLyrics) {
                 setAmbientMusic(null, null, null, 0, false, null, null)
             }
         }

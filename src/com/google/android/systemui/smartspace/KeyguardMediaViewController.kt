@@ -1,5 +1,6 @@
 package com.google.android.systemui.smartspace
 
+import com.android.systemui.media.remedia.data.model.MediaDataUtils
 import android.app.smartspace.SmartspaceAction
 import android.app.smartspace.SmartspaceTarget
 import android.content.ComponentName
@@ -40,7 +41,7 @@ constructor(
         }
 
     private fun updateMediaInfo(metadata: MediaMetadata?, state: Int) {
-        if (!NotificationMediaManager.isPlayingState(state)) {
+        if (!MediaDataUtils.isPlayingState(state)) {
             title = null
             artist = null
             smartspaceController.setMediaTarget(null)
