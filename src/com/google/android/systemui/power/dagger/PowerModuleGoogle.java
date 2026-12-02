@@ -20,6 +20,8 @@ import com.android.systemui.CoreStartable;
 import com.android.systemui.power.EnhancedEstimates;
 import com.android.systemui.power.PowerUI;
 import com.android.systemui.power.data.repository.PowerRepositoryModule;
+import com.android.systemui.power.domain.interactor.ControlScreenOffInteractor;
+import com.android.systemui.power.domain.interactor.PowerInteractor;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 
 import com.google.android.systemui.power.EnhancedEstimatesGoogleImpl;
@@ -43,6 +45,16 @@ public interface PowerModuleGoogle {
     @IntoMap
     @ClassKey(PowerUI.class)
     CoreStartable bindPowerUIStartable(PowerUI impl);
+
+    @Binds
+    @IntoMap
+    @ClassKey(PowerInteractor.class)
+    CoreStartable bindPowerInteractor(PowerInteractor impl);
+
+    @Binds
+    @IntoMap
+    @ClassKey(ControlScreenOffInteractor.class)
+    CoreStartable bindControlScreenOffInteractorStartable(ControlScreenOffInteractor impl);
 
     /** Listen to config changes for PowerUI. */
     @Binds

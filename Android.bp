@@ -57,8 +57,16 @@ android_library {
     defaults: ["SystemUIGoogle-srcs-defaults"],
     static_libs: [
         "SystemUIGoogle-core",
+        "SystemUISharedLib",
+        "com.android.systemui.bundle.aosp_dagger",
+        "com.android.systemui.bundle.core_dagger",
+        "com.android.systemui.bundle.legacy_dagger",
         "com.android.systemui.bundle.phone_dagger",
+        "com.android.systemui.display_api",
         "dagger2",
+        "jsr330",
+        "WindowManager-Shell",
+        "androidx.core_core",
     ],
     enable_ksp: true,
     annotation_processor_flags: [
