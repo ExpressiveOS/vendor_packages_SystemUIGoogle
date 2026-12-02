@@ -31,6 +31,7 @@
              Callers are checked in code (privileged Settings Intelligence or system only). -->
         <service
             android:name="com.google.android.systemui.power.batteryhealth.HealthService"
+            android:directBootAware="true"
             android:exported="true" />
 
         <!-- Re-applies "Limit to 80%" at boot through vendor.expressiveos.health (P7/P8)

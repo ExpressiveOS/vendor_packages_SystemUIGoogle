@@ -182,14 +182,16 @@ public class BaseTemplateCard extends ConstraintLayout implements SmartspaceCard
                 updateZenColors();
             }
         }
+        boolean showSubtitleGroup =
+                (mSubtitleAqiChipView != null && mSubtitleAqiChipView.getVisibility() != View.GONE)
+                        || (mSubtitleTextView != null
+                                && mSubtitleTextView.getVisibility() != View.GONE)
+                        || (mSubtitleSupplementalView != null
+                                && mSubtitleSupplementalView.getVisibility() != View.GONE);
         BcSmartspaceTemplateDataUtils.updateVisibility(
-                mSubtitleGroup,
-                mSubtitleAqiChipView.getVisibility() != View.GONE
-                                || mSubtitleTextView.getVisibility() != View.GONE
-                                || mSubtitleSupplementalView.getVisibility() != View.GONE
-                        ? View.VISIBLE
-                        : View.GONE);
+                mSubtitleGroup, showSubtitleGroup ? View.VISIBLE : View.GONE);
         if (target.getFeatureType() == 1
+                && mSubtitleTextView != null
                 && mSubtitleSupplementalView != null
                 && mSubtitleSupplementalView.getVisibility() == View.VISIBLE) {
             mSubtitleTextView.setEllipsize(null);
@@ -327,7 +329,7 @@ public class BaseTemplateCard extends ConstraintLayout implements SmartspaceCard
         if (mExtrasGroup != null) {
             mSupplementalLineTextView = mExtrasGroup.findViewById(R.id.supplemental_line_text);
         }
-        if (mBgHandler != null) {
+        if (mBgHandler != null && mDateView != null) {
             mDateView.mBgHandler = mBgHandler;
         }
     }
@@ -461,6 +463,9 @@ public class BaseTemplateCard extends ConstraintLayout implements SmartspaceCard
                         shouldTint(mTemplateData.getSubtitleSupplementalItem()));
             }
         }
+        if (mSecondaryCard != null) {
+            mSecondaryCard.setTextColor(color);
+        }
         updateZenColors();
     }
 
@@ -494,18 +499,35 @@ public class BaseTemplateCard extends ConstraintLayout implements SmartspaceCard
         }
         Icon icon = subItemInfo.getIcon();
         if (mSubtitleAqiChipView == textView) {
-            if (icon != null) {
-                Bitmap bitmap = icon.getIcon().getType() == 1 ? icon.getIcon().getBitmap() : null;
-                int pixel =
-                        bitmap != null
-                                ? icon.getIcon()
-                                        .getBitmap()
-                                        .getPixel(bitmap.getWidth() / 2, bitmap.getHeight() / 2)
-                                : 0;
+            if (icon != null && icon.getIcon() != null) {
+                Bitmap bitmap =
+                        icon.getIcon().getType() == android.graphics.drawable.Icon.TYPE_BITMAP
+                                ? icon.getIcon().getBitmap()
+                                : null;
+                int pixel = 0;
+                if (bitmap != null
+                        && !bitmap.isRecycled()
+                        && bitmap.getWidth() > 0
+                        && bitmap.getHeight() > 0) {
+                    if (bitmap.getConfig() == Bitmap.Config.HARDWARE) {
+                        Bitmap swBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                        if (swBitmap != null) {
+                            pixel =
+                                    swBitmap.getPixel(
+                                            swBitmap.getWidth() / 2, swBitmap.getHeight() / 2);
+                            swBitmap.recycle();
+                        }
+                    } else {
+                        pixel = bitmap.getPixel(bitmap.getWidth() / 2, bitmap.getHeight() / 2);
+                    }
+                }
                 if (pixel == 0) {
                     Log.w("SsBaseTemplateCard", "Failed to get chip color from icon");
                 }
-                textView.getBackground().setTint(pixel);
+                Drawable bg = textView.getBackground();
+                if (bg != null) {
+                    bg.mutate().setTint(pixel);
+                }
                 ContentDescriptionUtil.setFormattedContentDescription(
                         "SsBaseTemplateCard",
                         textView,

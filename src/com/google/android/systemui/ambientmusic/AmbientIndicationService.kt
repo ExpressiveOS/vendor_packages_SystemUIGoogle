@@ -160,7 +160,7 @@ class AmbientIndicationService(
                     )
                 }
                 alarmManager.setExact(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    AlarmManager.ELAPSED_REALTIME,
                     SystemClock.elapsedRealtime() + ttlMillis,
                     "AmbientIndication",
                     mHideIndicationListener,
@@ -233,7 +233,7 @@ class AmbientIndicationService(
                     ),
                 )
                 alarmManager.setExact(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    AlarmManager.ELAPSED_REALTIME,
                     SystemClock.elapsedRealtime() + ttlMillis,
                     "AmbientIndication",
                     mHideIndicationListener,

@@ -189,8 +189,7 @@ public class HealthService extends Service {
         }
         final long token = Binder.clearCallingIdentity();
         try {
-            final IBinder binder = Binder.allowBlocking(
-                    ServiceManager.waitForDeclaredService(EOS_HEALTH_INSTANCE));
+            final IBinder binder = GoogleBatteryHal.waitForServiceBounded(EOS_HEALTH_INSTANCE);
             final IChargingControl hal = IChargingControl.Stub.asInterface(binder);
             if (hal == null) {
                 Log.w(TAG, "applyChargingPolicy(" + policy + "): " + EOS_HEALTH_INSTANCE + " null");

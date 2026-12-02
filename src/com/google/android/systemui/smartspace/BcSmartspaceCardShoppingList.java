@@ -66,12 +66,16 @@ public class BcSmartspaceCardShoppingList extends BcSmartspaceCardSecondary {
         Bundle extras = baseAction == null ? null : baseAction.getExtras();
         if (extras != null) {
             if (extras.containsKey("appIcon")) {
-                bitmap = (Bitmap) extras.get("appIcon");
+                bitmap = extras.getParcelable("appIcon", Bitmap.class);
             } else if (extras.containsKey("imageBitmap")) {
-                bitmap = (Bitmap) extras.get("imageBitmap");
+                bitmap = extras.getParcelable("imageBitmap", Bitmap.class);
             }
-            mCardPromptIconView.setImageBitmap(bitmap);
-            mListIconView.setImageBitmap(bitmap);
+            if (mCardPromptIconView != null) {
+                mCardPromptIconView.setImageBitmap(bitmap);
+            }
+            if (mListIconView != null) {
+                mListIconView.setImageBitmap(bitmap);
+            }
             if (extras.containsKey("cardPrompt")) {
                 String string = extras.getString("cardPrompt");
                 TextView textView = mCardPromptView;
@@ -102,7 +106,7 @@ public class BcSmartspaceCardShoppingList extends BcSmartspaceCardSecondary {
                 }
                 if (extras.containsKey("listItems")) {
                     String[] stringArray = extras.getStringArray("listItems");
-                    if (stringArray.length != 0) {
+                    if (stringArray != null && stringArray.length != 0) {
                         BcSmartspaceTemplateDataUtils.updateVisibility(mListIconView, View.VISIBLE);
                         for (int i = 0; i < 3; i++) {
                             TextView textView3 = mListItems[i];
@@ -133,8 +137,12 @@ public class BcSmartspaceCardShoppingList extends BcSmartspaceCardSecondary {
 
     @Override
     public final void setTextColor(int i) {
-        mCardPromptView.setTextColor(i);
-        mEmptyListMessageView.setTextColor(i);
+        if (mCardPromptView != null) {
+            mCardPromptView.setTextColor(i);
+        }
+        if (mEmptyListMessageView != null) {
+            mEmptyListMessageView.setTextColor(i);
+        }
         for (int i2 = 0; i2 < 3; i2++) {
             TextView textView = mListItems[i2];
             if (textView == null) {

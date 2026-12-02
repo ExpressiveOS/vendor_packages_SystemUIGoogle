@@ -41,12 +41,11 @@ constructor(
             "google".equals(android.os.Build.BRAND, ignoreCase = true) ||
                 "google".equals(android.os.Build.MANUFACTURER, ignoreCase = true)
 
-        // On Pixels, only yield to Google AmbientIndication if com.google.android.as is installed (GApps builds)
+        // On Pixels, yield to Google AmbientIndication if com.google.android.as is installed and enabled
         if (isPixel) {
             val hasGoogleAs =
                 try {
-                    context.packageManager.getPackageInfo("com.google.android.as", 0)
-                    true
+                    context.packageManager.getApplicationInfo("com.google.android.as", 0).enabled
                 } catch (e: Exception) {
                     false
                 }
@@ -92,7 +91,7 @@ constructor(
             intentFilter,
             null,
             null,
-            Context.RECEIVER_EXPORTED,
+            Context.RECEIVER_NOT_EXPORTED,
         )
         context.registerReceiverAsUser(
             nonPixelAmbientIndicationService.savedSongReceiver,

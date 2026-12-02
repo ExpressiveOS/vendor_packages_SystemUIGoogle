@@ -57,7 +57,7 @@ constructor(
     private val broadcastDispatcher: BroadcastDispatcher,
     @Background bgHandler: Handler,
     @Main private val mainExecutor: Executor,
-    @Background bgExecutor: Executor,
+    @Background private val bgExecutor: Executor,
     themeOverlayApplier: ThemeOverlayApplier,
     private val secureSettings: SecureSettings,
     wallpaperManager: WallpaperManager,
@@ -106,23 +106,25 @@ constructor(
                 if (userTracker.userId != 0) {
                     return
                 }
-                try {
-                    val bootColors = getBootColors()
-                    for ((i, color) in bootColors.withIndex()) {
-                        mSystemPropertiesHelper.set(
-                            "persist.bootanim.color${i + 1}",
-                            color.toString(),
-                        )
-                        Log.d(
+                bgExecutor.execute {
+                    try {
+                        val bootColors = getBootColors()
+                        for ((i, color) in bootColors.withIndex()) {
+                            mSystemPropertiesHelper.set(
+                                "persist.bootanim.color${i + 1}",
+                                color.toString(),
+                            )
+                            Log.d(
+                                TAG,
+                                "Writing boot animation colors ${i + 1}: ${Integer.toHexString(color)}",
+                            )
+                        }
+                    } catch (unused: RuntimeException) {
+                        Log.w(
                             TAG,
-                            "Writing boot animation colors ${i + 1}: ${Integer.toHexString(color)}",
+                            "Cannot set sysprop. Look for 'init' and 'dmesg' logs for more info.",
                         )
                     }
-                } catch (unused: RuntimeException) {
-                    Log.w(
-                        TAG,
-                        "Cannot set sysprop. Look for 'init' and 'dmesg' logs for more info.",
-                    )
                 }
             }
         }

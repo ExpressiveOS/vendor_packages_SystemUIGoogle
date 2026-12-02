@@ -718,8 +718,6 @@ public class BcSmartspaceView extends FrameLayout
 
     @Override
     public final void setDozeAmount(float dozeAmount) {
-        boolean z;
-        float alpha = 1.0f;
         List<SmartspaceTarget> previousTargets = mAdapter.smartspaceTargets;
         mAdapter.dozeAmount = dozeAmount;
         mAdapter.transitioningTo =
@@ -730,106 +728,97 @@ public class BcSmartspaceView extends FrameLayout
                                 : CardRecyclerViewAdapter.TransitionType.NOT_IN_TRANSITION;
         mAdapter.previousDozeAmount = dozeAmount;
         mAdapter.updateTargetVisibility(null, false);
-        if (mAdapter.currentBackgroundDrawable != mAdapter.backgroundOutlineDrawable) {
-            if (mAdapter.dozeAmount == 1.0f
-                    || (mAdapter.dozeAmount >= 0.36f
-                            && mAdapter.transitioningTo
-                                    == CardRecyclerViewAdapter.TransitionType.TO_AOD)) {
-                z = true;
-                if (!z) {
-                    mAdapter.currentBackgroundDrawable = mAdapter.backgroundOutlineDrawable;
-                    mAdapter.refreshCardBackground();
-                } else if (mAdapter.currentBackgroundDrawable == mAdapter.backgroundDrawable
-                        && mAdapter.needToSetToLockscreenTargets()) {
-                    mAdapter.currentBackgroundDrawable = mAdapter.backgroundDrawable;
-                    mAdapter.refreshCardBackground();
-                }
-                mAdapter.updateCurrentTextColor();
-                if (!mAdapter.smartspaceTargets.isEmpty() && !mHiddenByPolicy) {
-                    BcSmartspaceTemplateDataUtils.updateVisibility(this, View.VISIBLE);
-                }
-                if (mAdapter.hasAodLockscreenTransition) {
-                    alpha = 1.0f;
-                } else {
-                    if (dozeAmount == mPreviousDozeAmount) {
-                        alpha = getAlpha();
-                    } else {
-                        float threshold =
-                                mPreviousDozeAmount > dozeAmount ? 1.0f - dozeAmount : dozeAmount;
-                        alpha =
-                                threshold < 0.36f
-                                        ? (0.36f - threshold) / 0.36f
-                                        : (threshold - 0.36f) / 0.64f;
-                    }
-                }
-                setAlpha(alpha);
-                if (mPagerDots != null) {
-                    setIndicatorNumPages(mAdapter.smartspaceTargets.size());
-                    getIndicatorView().setAlpha(alpha);
-                    if (mPagerDots.getVisibility() != View.GONE) {
-                        if (dozeAmount == 1.0f) {
-                            BcSmartspaceTemplateDataUtils.updateVisibility(
-                                    getIndicatorView(), View.INVISIBLE);
-                        } else {
-                            BcSmartspaceTemplateDataUtils.updateVisibility(
-                                    getIndicatorView(), View.VISIBLE);
-                        }
-                    }
-                }
-                mPreviousDozeAmount = dozeAmount;
-                if (mAdapter.hasDifferentTargets
-                        && mAdapter.smartspaceTargets != previousTargets
-                        && mAdapter.smartspaceTargets.size() > 0) {
-                    mViewPager2.setCurrentItem(0, false);
-                }
-                int displaySurface =
-                        BcSmartSpaceUtil.getLoggingDisplaySurface(
-                                mAdapter.uiSurface, mAdapter.dozeAmount);
-                if (displaySurface != -1) {
-                    return;
-                }
-                if (displaySurface != 3 || mIsAodEnabled) {
-                    if (DEBUG) {
-                        Log.d(
-                                "BcSmartspaceView",
-                                "@"
-                                        + Integer.toHexString(hashCode())
-                                        + ", setDozeAmount: Logging SMARTSPACE_CARD_SEEN,"
-                                        + " currentSurface = "
-                                        + displaySurface);
-                    }
-                    SmartspaceTarget targetAtPosition = mAdapter.getTargetAtPosition(mCardPosition);
-                    if (targetAtPosition == null) {
-                        Log.w(
-                                "BcSmartspaceView",
-                                "Current card is not present in the Adapter; cannot log.");
-                        return;
-                    } else {
-                        logSmartspaceEvent(
-                                targetAtPosition,
-                                mCardPosition,
-                                BcSmartspaceEvent.SMARTSPACE_CARD_SEEN);
-                        return;
-                    }
-                }
-                return;
+
+        boolean showAodOutline =
+                mAdapter.dozeAmount == 1.0f
+                        || (mAdapter.dozeAmount >= 0.36f
+                                && mAdapter.transitioningTo
+                                        == CardRecyclerViewAdapter.TransitionType.TO_AOD);
+        if (showAodOutline) {
+            if (mAdapter.currentBackgroundDrawable != mAdapter.backgroundOutlineDrawable) {
+                mAdapter.currentBackgroundDrawable = mAdapter.backgroundOutlineDrawable;
+                mAdapter.refreshCardBackground();
+            }
+        } else if (mAdapter.needToSetToLockscreenTargets()) {
+            if (mAdapter.currentBackgroundDrawable != mAdapter.backgroundDrawable) {
+                mAdapter.currentBackgroundDrawable = mAdapter.backgroundDrawable;
+                mAdapter.refreshCardBackground();
             }
         }
-        z = false;
-        if (mAdapter.currentBackgroundDrawable == mAdapter.backgroundDrawable) {}
-        if (!z) {}
+
         mAdapter.updateCurrentTextColor();
-        if (!mAdapter.smartspaceTargets.isEmpty()) {}
-        if (mAdapter.hasAodLockscreenTransition) {}
+        if (!mAdapter.smartspaceTargets.isEmpty() && !mHiddenByPolicy) {
+            BcSmartspaceTemplateDataUtils.updateVisibility(this, View.VISIBLE);
+        }
+
+        float alpha;
+        if (mAdapter.hasAodLockscreenTransition) {
+            if (dozeAmount == mPreviousDozeAmount) {
+                alpha = getAlpha();
+            } else {
+                float threshold =
+                        mPreviousDozeAmount > dozeAmount ? 1.0f - dozeAmount : dozeAmount;
+                alpha =
+                        threshold < 0.36f
+                                ? (0.36f - threshold) / 0.36f
+                                : (threshold - 0.36f) / 0.64f;
+            }
+        } else {
+            alpha = 1.0f;
+        }
         setAlpha(alpha);
-        if (mPagerDots != null) {}
+
+        if (mPagerDots != null) {
+            setIndicatorNumPages(mAdapter.smartspaceTargets.size());
+            View indicatorView = getIndicatorView();
+            if (indicatorView != null) {
+                indicatorView.setAlpha(alpha);
+                if (mPagerDots.getVisibility() != View.GONE) {
+                    if (dozeAmount == 1.0f) {
+                        BcSmartspaceTemplateDataUtils.updateVisibility(
+                                indicatorView, View.INVISIBLE);
+                    } else {
+                        BcSmartspaceTemplateDataUtils.updateVisibility(
+                                indicatorView, View.VISIBLE);
+                    }
+                }
+            }
+        }
+
         mPreviousDozeAmount = dozeAmount;
-        if (mAdapter.hasDifferentTargets) {
+        if (mAdapter.hasDifferentTargets
+                && mAdapter.smartspaceTargets != previousTargets
+                && !mAdapter.smartspaceTargets.isEmpty()) {
             mViewPager2.setCurrentItem(0, false);
         }
+
         int displaySurface =
                 BcSmartSpaceUtil.getLoggingDisplaySurface(mAdapter.uiSurface, mAdapter.dozeAmount);
-        if (displaySurface != -1) {}
+        if (displaySurface == -1) {
+            return;
+        }
+        if (displaySurface != 3 || mIsAodEnabled) {
+            if (DEBUG) {
+                Log.d(
+                        "BcSmartspaceView",
+                        "@"
+                                + Integer.toHexString(hashCode())
+                                + ", setDozeAmount: Logging SMARTSPACE_CARD_SEEN,"
+                                + " currentSurface = "
+                                + displaySurface);
+            }
+            SmartspaceTarget targetAtPosition = mAdapter.getTargetAtPosition(mCardPosition);
+            if (targetAtPosition == null) {
+                Log.w(
+                        "BcSmartspaceView",
+                        "Current card is not present in the Adapter; cannot log.");
+                return;
+            }
+            logSmartspaceEvent(
+                    targetAtPosition,
+                    mCardPosition,
+                    BcSmartspaceEvent.SMARTSPACE_CARD_SEEN);
+        }
     }
 
     @Override
@@ -847,6 +836,10 @@ public class BcSmartspaceView extends FrameLayout
     @Override
     public final void setFalsingManager(FalsingManager falsingManager) {
         BcSmartSpaceUtil.sFalsingManager = falsingManager;
+    }
+
+    boolean isHiddenByPolicy() {
+        return mHiddenByPolicy;
     }
 
     @Override
@@ -920,7 +913,9 @@ public class BcSmartspaceView extends FrameLayout
     }
 
     public final void setSelectedDot(float offset, int position) {
-        if (mPagerDots != null) {
+        if (mPagerDotsWithArrows != null) {
+            mPagerDotsWithArrows.setPageOffset(offset, position);
+        } else if (mPagerDots != null) {
             mPagerDots.setPageOffset(offset, position);
         }
     }
@@ -940,7 +935,7 @@ public class BcSmartspaceView extends FrameLayout
         if (isAttachedToWindow()) {
             throw new IllegalStateException("Must call before attaching view to window.");
         }
-        if (uiSurface == BcSmartspaceDataPlugin.UI_SURFACE_HOME_SCREEN) {
+        if (TextUtils.equals(uiSurface, BcSmartspaceDataPlugin.UI_SURFACE_HOME_SCREEN)) {
             getContext().getTheme().applyStyle(R.style.LauncherSmartspaceView, true);
         }
         mAdapter.uiSurface = uiSurface;

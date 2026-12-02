@@ -119,7 +119,7 @@ public class BcSmartspaceCardCombination extends BcSmartspaceCardSecondary {
                 constraintLayout != null
                         && fillSubCard(
                                 constraintLayout, target, action, eventNotifier, loggingInfo);
-        boolean z2 = actionChips.size() > 1 && actionChips.get(1) != null;
+        boolean z2 = mSecondSubCard != null && actionChips.size() > 1 && actionChips.get(1) != null;
         boolean fillSubCard =
                 z2
                         ? fillSubCard(
@@ -146,5 +146,18 @@ public class BcSmartspaceCardCombination extends BcSmartspaceCardSecondary {
     }
 
     @Override
-    public final void setTextColor(int i) {}
+    public final void setTextColor(int color) {
+        updateSubCardTextColor(mFirstSubCard, color);
+        updateSubCardTextColor(mSecondSubCard, color);
+    }
+
+    private void updateSubCardTextColor(ConstraintLayout subCard, int color) {
+        if (subCard == null) {
+            return;
+        }
+        TextView textView = subCard.findViewById(R.id.sub_card_text);
+        if (textView != null) {
+            textView.setTextColor(color);
+        }
+    }
 }

@@ -27,6 +27,19 @@ constructor(
     private var ambientIndicationService: AmbientIndicationService? = null
 
     override fun start() {
+        val isPixel =
+            "google".equals(android.os.Build.BRAND, ignoreCase = true) ||
+                "google".equals(android.os.Build.MANUFACTURER, ignoreCase = true)
+        val hasGoogleAs =
+            isPixel &&
+                try {
+                    context.packageManager.getApplicationInfo("com.google.android.as", 0).enabled
+                } catch (e: Exception) {
+                    false
+                }
+        if (!hasGoogleAs) {
+            return
+        }
         if (ambientIndicationService != null) {
             return
         }
