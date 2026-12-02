@@ -82,7 +82,7 @@ public final class CalendarQuickAffordanceConfig implements KeyguardQuickAfforda
     @Override
     public Object getPickerScreenState(Continuation continuation) {
         if (isTargetAvailable()) {
-            return new PickerScreenState.Default(null);
+            return new PickerScreenState.Default(null, null, null, null);
         }
         return PickerScreenState.UnavailableOnDevice.INSTANCE;
     }

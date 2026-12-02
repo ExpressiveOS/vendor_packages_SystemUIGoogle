@@ -18,6 +18,7 @@ package com.google.android.systemui.dagger;
 
 import com.android.systemui.dagger.GlobalModule;
 import com.android.systemui.dagger.GlobalRootComponent;
+import com.android.wm.shell.dagger.WMComponent;
 
 import javax.inject.Singleton;
 
@@ -38,8 +39,11 @@ public interface SysUIGoogleGlobalRootComponent extends GlobalRootComponent {
         SysUIGoogleGlobalRootComponent build();
     }
 
+    @Override
+    WMComponent.Builder getWMComponentBuilder();
+
     /**
-     * Builder for a {@link SysUIGoogleGlobalRootComponent}, which makes it a subcomponent of this class.
+     * Builder for a {@link SysUIGoogleSysUIComponent}, which makes it a subcomponent of this class.
      */
     @Override
     SysUIGoogleSysUIComponent.Builder getSysUIComponent();

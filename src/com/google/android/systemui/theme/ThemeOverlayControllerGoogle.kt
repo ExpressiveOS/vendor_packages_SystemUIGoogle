@@ -42,6 +42,7 @@ import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.DeviceProvisionedController
 import com.android.systemui.theme.ThemeOverlayApplier
 import com.android.systemui.theme.ThemeOverlayController
+import com.android.systemui.user.domain.interactor.HeadlessSystemUserMode
 import com.android.systemui.user.utils.UserScopedService
 import com.android.systemui.util.kotlin.JavaAdapter
 import com.android.systemui.util.settings.SecureSettings
@@ -74,6 +75,7 @@ constructor(
     uiModeManagerProvider: UserScopedService<UiModeManager>,
     activityManager: ActivityManager,
     systemPropertiesHelper: SystemPropertiesHelper,
+    headlessSystemUserMode: HeadlessSystemUserMode,
     configurationController: ConfigurationController,
 ) :
     ThemeOverlayController(
@@ -98,6 +100,7 @@ constructor(
         uiModeManagerProvider,
         activityManager,
         systemPropertiesHelper,
+        headlessSystemUserMode,
         configurationController,
     ) {
     private val configurationChangedListener =
