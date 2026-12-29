@@ -286,7 +286,11 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Dependency.get(StatusBarStateController::class.java).addCallback(this)
+        val statusBarStateController = Dependency.get(StatusBarStateController::class.java)
+        statusBarStateController.addCallback(this)
+        mStatusBarState = statusBarStateController.state
+        mDozing = statusBarStateController.isDozing
+        updateRootVisibility()
         Dependency.get(NotificationMediaManager::class.java).addCallback(this)
     }
 
@@ -347,7 +351,11 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
      * space the lockscreen island uses. Collapse it until there is a song or a search to show.
      */
     private fun updateRootVisibility() {
-        val hasContent = mAmbientMusicText != null
+        val hasContent =
+            !TextUtils.isEmpty(mAmbientMusicText) ||
+                mAmbientIconOverride != null ||
+                mIconOverride != 0 ||
+                mExtendedIndication != null
         visibility =
             when {
                 mStatusBarState == 1 && hasContent -> View.VISIBLE
