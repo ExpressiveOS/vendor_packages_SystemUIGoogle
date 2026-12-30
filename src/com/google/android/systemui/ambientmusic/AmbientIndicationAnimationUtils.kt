@@ -59,7 +59,7 @@ object AmbientIndicationAnimationUtils {
         onUpdateListener: DynamicAnimation.OnAnimationUpdateListener? = null,
         onEndListener: Runnable? = null,
         springForce: SpringForce,
-    ) {
+    ): SpringAnimation {
         val animation = SpringAnimation(view, DynamicAnimation.ALPHA, targetAlpha)
         animation.spring = copySpringForce(springForce, targetAlpha)
         if (onUpdateListener != null) {
@@ -69,6 +69,7 @@ object AmbientIndicationAnimationUtils {
             animation.addEndListener { _, _, _, _ -> onEndListener.run() }
         }
         animation.start()
+        return animation
     }
 
     @JvmStatic
@@ -108,7 +109,7 @@ object AmbientIndicationAnimationUtils {
         onUpdateListener: DynamicAnimation.OnAnimationUpdateListener? = null,
         onEndListener: Runnable? = null,
         springForce: SpringForce,
-    ) {
+    ): SpringAnimation {
         val animation = SpringAnimation(view, DynamicAnimation.TRANSLATION_X, targetTranslationX)
         animation.spring = copySpringForce(springForce, targetTranslationX)
         if (onUpdateListener != null) {
@@ -118,6 +119,7 @@ object AmbientIndicationAnimationUtils {
             animation.addEndListener { _, _, _, _ -> onEndListener.run() }
         }
         animation.start()
+        return animation
     }
 
     @JvmStatic
@@ -127,7 +129,7 @@ object AmbientIndicationAnimationUtils {
         onUpdateListener: DynamicAnimation.OnAnimationUpdateListener? = null,
         onEndListener: Runnable? = null,
         springForce: SpringForce,
-    ) {
+    ): SpringAnimation {
         val animation = SpringAnimation(view, DynamicAnimation.TRANSLATION_Y, targetTranslationY)
         animation.spring = copySpringForce(springForce, targetTranslationY)
         if (onUpdateListener != null) {
@@ -137,6 +139,7 @@ object AmbientIndicationAnimationUtils {
             animation.addEndListener { _, _, _, _ -> onEndListener.run() }
         }
         animation.start()
+        return animation
     }
 
     inline fun animateLayeredDrawableAlpha(
