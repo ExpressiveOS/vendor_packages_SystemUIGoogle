@@ -335,6 +335,7 @@ object AmbientIndicationAnimationHelper {
         tempArtist.text = null
         if (realSet.layoutParams.width != ViewGroupLayoutParamsWrapContent) {
             realSet.layoutParams.width = ViewGroupLayoutParamsWrapContent
+            realSet.requestLayout()
         }
         container.translationX = 0.0f
     }

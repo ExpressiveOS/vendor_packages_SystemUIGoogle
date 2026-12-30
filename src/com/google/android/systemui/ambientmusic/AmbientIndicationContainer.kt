@@ -31,6 +31,7 @@ import android.util.LruCache
 import android.util.MathUtils
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
@@ -126,6 +127,11 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
     var mTextColorAnimator: ValueAnimator? = null
     private var mSearchingAvd: AnimatedVectorDrawable? = null
     private var mSearchingAvdCallback: Animatable2.AnimationCallback? = null
+    private val mActivePillSprings = mutableListOf<SpringAnimation>()
+    private var mPillAnimationGeneration: Int = 0
+    private var mPendingSlideSong: CharSequence? = null
+    private var mPendingSlideArtist: CharSequence? = null
+    private var mHoldingLegacyFadeWakeLock: Boolean = false
     lateinit var mTextView: TextView
     lateinit var mTextViewExtended: TextView
     var mUsingExtendedIndication: Boolean = false
@@ -134,7 +140,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
     init {
         mAnimationState = 0
         mIconBounds = Rect()
-        mIconOverride = -1
+        mIconOverride = 0
         mHandler = Handler(Looper.getMainLooper())
         mMusicAppIconCache = LruCache(5)
         mEnabledExtendedInteraction = true
@@ -307,8 +313,109 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         mSearchingAvdCallback = null
     }
 
+    private fun trackPillSpring(animation: SpringAnimation): SpringAnimation {
+        mActivePillSprings.add(animation)
+        animation.addEndListener { _, _, _, _ -> mActivePillSprings.remove(animation) }
+        return animation
+    }
+
+    private fun resetTransientPillAnimations() {
+        mPillAnimationGeneration++
+        if (mActivePillSprings.isNotEmpty()) {
+            val springs = mActivePillSprings.toList()
+            mActivePillSprings.clear()
+            for (spring in springs) {
+                spring.cancel()
+            }
+        }
+        if (!::mTextView.isInitialized) return
+        mTextView.animate().setListener(null).cancel()
+        if (mHoldingLegacyFadeWakeLock) {
+            mHoldingLegacyFadeWakeLock = false
+            mWakeLock?.release("AmbientIndication")
+        }
+        val pendingSong = mPendingSlideSong
+        val pendingArtist = mPendingSlideArtist
+        mPendingSlideSong = null
+        mPendingSlideArtist = null
+        if (pendingSong != null) {
+            mTextView.text = pendingSong
+            if (::mTextViewExtended.isInitialized) {
+                mTextViewExtended.text = pendingArtist
+            }
+        }
+        mTextView.alpha = 1.0f
+        mTextView.translationY = 0.0f
+        if (!mIsCurrentlyInExpandedState) {
+            if (::mAmbientIndicationExtendedContainer.isInitialized) {
+                mAmbientIndicationExtendedContainer.alpha = 1.0f
+                mAmbientIndicationExtendedContainer.translationY = 0.0f
+            }
+            if (::mAmbientIndicationCollapsedContainer.isInitialized) {
+                mAmbientIndicationCollapsedContainer.alpha = 1.0f
+                mAmbientIndicationCollapsedContainer.translationX = 0.0f
+                mAmbientIndicationCollapsedContainer.translationY = 0.0f
+            }
+        }
+        if (::mRealTextSet.isInitialized) {
+            mRealTextSet.alpha = 1.0f
+            mRealTextSet.translationY = 0.0f
+            val lp = mRealTextSet.layoutParams
+            if (lp != null && lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                mRealTextSet.layoutParams = lp
+            }
+        }
+        if (::mTempTextSet.isInitialized) {
+            mTempTextSet.alpha = 0.0f
+            mTempTextSet.translationY = 0.0f
+        }
+        if (::mTempTextView.isInitialized) {
+            mTempTextView.text = null
+            mTempTextView.alpha = 1.0f
+        }
+        if (::mTempTextViewExtended.isInitialized) {
+            mTempTextViewExtended.text = null
+            mTempTextViewExtended.alpha = 1.0f
+        }
+    }
+
+    /**
+     * Compose's AndroidViewHolder caches measure specs when the root transitions GONE <-> VISIBLE
+     * or keeps fixed 80dp height, which can leave nested wrap_content text containers stuck at
+     * their previous 1-line bounds (clipping the artist row). Force layout up the chain so the
+     * next pass always re-measures the updated pill text.
+     */
+    private fun forcePillLayout() {
+        if (!::mTextView.isInitialized) return
+        mTextView.forceLayout()
+        if (::mTextViewExtended.isInitialized) mTextViewExtended.forceLayout()
+        if (::mRealTextSet.isInitialized) mRealTextSet.forceLayout()
+        if (::mAmbientIndicationTextContainer.isInitialized) {
+            mAmbientIndicationTextContainer.forceLayout()
+        }
+        if (::mAmbientIndicationCollapsedContainer.isInitialized) {
+            mAmbientIndicationCollapsedContainer.forceLayout()
+        }
+        if (::mAmbientIndicationExtendedContainer.isInitialized) {
+            mAmbientIndicationExtendedContainer.forceLayout()
+        }
+        if (::mAmbientIndicationWrapperContainer.isInitialized) {
+            mAmbientIndicationWrapperContainer.forceLayout()
+        }
+        if (::mAmbientIndicationInfoContainer.isInitialized) {
+            mAmbientIndicationInfoContainer.forceLayout()
+        }
+        if (::mAmbientIndicationContainer.isInitialized) {
+            mAmbientIndicationContainer.forceLayout()
+        }
+        forceLayout()
+        requestLayout()
+    }
+
     override fun onDetachedFromWindow() {
         stopSearchingAnimation()
+        resetTransientPillAnimations()
         mTextColorAnimator?.cancel()
         mTextColorAnimator = null
         (mAmbientMusicAnimation as? AnimatedVectorDrawable)?.stop()
@@ -323,7 +430,11 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         if (isDozing) {
             stopSearchingAnimation()
         }
+        resetTransientPillAnimations()
         updateRootVisibility()
+        if (visibility == View.VISIBLE) {
+            forcePillLayout()
+        }
         if (mUsingExtendedIndication) {
             if (::mAmbientIndicationExtendedContainer.isInitialized) {
                 mAmbientIndicationExtendedContainer.isEnabled = !isDozing
@@ -354,14 +465,19 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         val hasContent =
             !TextUtils.isEmpty(mAmbientMusicText) ||
                 mAmbientIconOverride != null ||
-                mIconOverride != 0 ||
+                mIconOverride > 0 ||
                 mExtendedIndication != null
-        visibility =
+        val newVisibility =
             when {
                 mStatusBarState == 1 && hasContent -> View.VISIBLE
                 mStatusBarState == 1 -> View.GONE
                 else -> View.INVISIBLE
             }
+        val becameVisible = visibility != View.VISIBLE && newVisibility == View.VISIBLE
+        visibility = newVisibility
+        if (becameVisible) {
+            forcePillLayout()
+        }
     }
 
     override fun onPrimaryMetadataOrStateChanged(metadata: MediaMetadata?, state: Int) {
@@ -1115,9 +1231,20 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
 
         val previousMode = mIndicationTextMode
         mIndicationTextMode = 1
-        var text = mAmbientMusicText
         val textCurrentlyVisible = mTextView.visibility == View.VISIBLE
-        val textIsEmptyNonNull = mAmbientMusicText != null && mAmbientMusicText!!.isEmpty()
+        val artistCurrentlyVisible = mTextViewExtended.visibility == View.VISIBLE
+        val shouldAnimate = !mDozing && ValueAnimator.areAnimatorsEnabled()
+
+        val text =
+            if (isExtendedIndicationRecognitionResult()) {
+                mExtendedIndication?.songTitle ?: mAmbientMusicText
+            } else {
+                mAmbientMusicText
+            }
+        val artistText =
+            if (isExtendedIndicationRecognitionResult()) mExtendedIndication?.artistName else null
+        val textIsEmptyNonNull =
+            TextUtils.isEmpty(text) && mAmbientMusicText != null && mAmbientMusicText!!.isEmpty()
 
         mTextView.isClickable = mOpenIntent != null && !isExtendedIndicationRecognitionResult()
         mIconView.isClickable =
@@ -1145,20 +1272,17 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             }
             iconDrawable = icon
             textIsEmpty = textIsEmptyNonNull
+        } else if (mAmbientIconOverride != null) {
+            iconDrawable = mAmbientIconOverride
+            textIsEmpty = true
         } else {
             iconDrawable = null
-            textIsEmpty = textIsEmptyNonNull
+            textIsEmpty = false
         }
 
         if (mEnabledExtendedInteraction) {
             mAmbientIndicationExtendedContainer.post { updateTextEllipsizing() }
         }
-
-        if (isExtendedIndicationRecognitionResult()) {
-            text = mExtendedIndication?.songTitle
-        }
-        val artistText =
-            if (isExtendedIndicationRecognitionResult()) mExtendedIndication?.artistName else null
 
         val mediumFamily =
             resources.getString(com.android.internal.R.string.config_bodyFontFamilyMedium)
@@ -1221,6 +1345,10 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         }
 
         val hasContent = !TextUtils.isEmpty(text) || textIsEmpty
+        val willShowArtist =
+            hasContent &&
+                isExtendedIndicationRecognitionResult() &&
+                !TextUtils.isEmpty(artistText)
         val contentVisibility = if (hasContent) View.VISIBLE else View.GONE
         mTextView.visibility = contentVisibility
         if (iconDrawable == null) {
@@ -1229,33 +1357,25 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             mIconView.visibility = contentVisibility
         }
         mAmbientIndicationWrapperContainer.visibility = contentVisibility
-        mTextViewExtended.visibility =
-            if (
-                hasContent &&
-                    isExtendedIndicationRecognitionResult() &&
-                    !TextUtils.isEmpty(mExtendedIndication?.artistName)
-            ) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+        mTextViewExtended.visibility = if (willShowArtist) View.VISIBLE else View.GONE
         mAmbientIndicationTextContainer.visibility =
             if (TextUtils.isEmpty(text)) View.GONE else View.VISIBLE
-        updateRootVisibility()
 
         if (
-            !mIsCurrentlyInExpandedState &&
+            shouldAnimate &&
+                !mIsCurrentlyInExpandedState &&
                 isExtendedIndicationRecognitionResult() &&
                 !isExtendedIndicationToBeExpanded() &&
                 textCurrentlyVisible &&
-                !TextUtils.equals(mTextView.text, mExtendedIndication?.songTitle)
+                artistCurrentlyVisible == willShowArtist &&
+                !TextUtils.equals(mTextView.text, text)
         ) {
-            val newSong = mExtendedIndication?.songTitle
-            val newArtist = mExtendedIndication?.artistName
+            resetTransientPillAnimations()
+            updateRootVisibility()
             setContentDescriptionForOuterContainer()
             val realSetWidth = mRealTextSet.width
-            mTempTextView.text = newSong
-            mTempTextViewExtended.text = newArtist
+            mTempTextView.text = text
+            mTempTextViewExtended.text = artistText
             mTempTextSet.measure(
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
@@ -1263,16 +1383,14 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             val measuredWidth = mTempTextSet.measuredWidth
             mTempTextView.text = null
             mTempTextViewExtended.text = null
-            runSongChangeSlideAnimation(measuredWidth, realSetWidth, newSong, newArtist)
+            runSongChangeSlideAnimation(measuredWidth, realSetWidth, text, artistText)
             return
         }
 
+        resetTransientPillAnimations()
+
         if (mExtendedIndication?.isSongSearching != true) {
             stopSearchingAnimation()
-            // The searching state hides this container and relies on a delayed animation to
-            // bring it back. Make sure leaving that state never leaves it invisible.
-            mAmbientIndicationCollapsedContainer.alpha = 1.0f
-            mAmbientIndicationCollapsedContainer.translationY = 0.0f
         }
 
         if (mUsingExtendedIndication && mExtendedIndication?.isSongSearching == true) {
@@ -1283,8 +1401,7 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             setContentDescriptionForOuterContainer()
             if (
                 iconDrawableNow is AnimatedVectorDrawable &&
-                    !mDozing &&
-                    ValueAnimator.areAnimatorsEnabled()
+                    shouldAnimate
             ) {
                 val cb =
                     object : Animatable2.AnimationCallback() {
@@ -1307,6 +1424,13 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             }
             if (!mIsCurrentlyInExpandedState) {
                 mTextView.text = text
+                mTextViewExtended.text = null
+                updateRootVisibility()
+                forcePillLayout()
+                if (!shouldAnimate) {
+                    return
+                }
+                val generation = mPillAnimationGeneration
                 val collapsedContainer = mAmbientIndicationCollapsedContainer
                 val translateY =
                     resources
@@ -1316,17 +1440,29 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
                         .toFloat()
                 collapsedContainer.translationY = translateY
                 collapsedContainer.alpha = 0.0f
-                AmbientIndicationAnimationUtils.animateTranslationY(
-                    collapsedContainer,
-                    0.0f,
-                    null,
-                    null,
-                    AmbientIndicationAnimationUtils.fastSpatialSpec,
+                trackPillSpring(
+                    AmbientIndicationAnimationUtils.animateTranslationY(
+                        collapsedContainer,
+                        0.0f,
+                        null,
+                        null,
+                        AmbientIndicationAnimationUtils.fastSpatialSpec,
+                    )
                 )
                 mMainDelayableExecutor?.executeDelayed(
-                    AmbientIndicationAnimationHelper.performSongSearchingAnimationContinuation(
-                        collapsedContainer
-                    ),
+                    {
+                        if (mPillAnimationGeneration == generation && !mDozing) {
+                            trackPillSpring(
+                                AmbientIndicationAnimationUtils.animateAlpha(
+                                    collapsedContainer,
+                                    1.0f,
+                                    null,
+                                    null,
+                                    AmbientIndicationAnimationUtils.defaultEffectsSpec,
+                                )
+                            )
+                        }
+                    },
                     50L,
                 )
                 return
@@ -1335,6 +1471,10 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
 
         mTextView.text = text
         mTextViewExtended.text = artistText
+        updateRootVisibility()
+        if (hasContent) {
+            forcePillLayout()
+        }
 
         if (mUsingExtendedIndication && hasContent && isExtendedIndicationRecognitionResult()) {
             val expandedIndicationData = mExtendedIndication?.expandedIndicationData
@@ -1376,6 +1516,10 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             return
         }
 
+        if (!shouldAnimate) {
+            return
+        }
+
         if (textCurrentlyVisible) {
             if (previousMode == mIndicationTextMode) {
                 return
@@ -1398,24 +1542,29 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             val extendedContainer = mAmbientIndicationExtendedContainer
             extendedContainer.translationY = translateY
             extendedContainer.alpha = 0.0f
-            AmbientIndicationAnimationUtils.animateTranslationY(
-                extendedContainer,
-                0.0f,
-                null,
-                AmbientIndicationAnimationHelper.performFirstRecognitionAnimationTranslationEnd,
-                AmbientIndicationAnimationUtils.slowSpatialSpec,
+            trackPillSpring(
+                AmbientIndicationAnimationUtils.animateTranslationY(
+                    extendedContainer,
+                    0.0f,
+                    null,
+                    AmbientIndicationAnimationHelper.performFirstRecognitionAnimationTranslationEnd,
+                    AmbientIndicationAnimationUtils.slowSpatialSpec,
+                )
             )
-            AmbientIndicationAnimationUtils.animateAlpha(
-                extendedContainer,
-                1.0f,
-                null,
-                AmbientIndicationAnimationHelper.performFirstRecognitionAnimationAlphaEnd,
-                AmbientIndicationAnimationUtils.slowEffectsSpec,
+            trackPillSpring(
+                AmbientIndicationAnimationUtils.animateAlpha(
+                    extendedContainer,
+                    1.0f,
+                    null,
+                    AmbientIndicationAnimationHelper.performFirstRecognitionAnimationAlphaEnd,
+                    AmbientIndicationAnimationUtils.slowEffectsSpec,
+                )
             )
             return
         }
 
         mWakeLock?.acquire("AmbientIndication")
+        mHoldingLegacyFadeWakeLock = true
         if (iconDrawable is AnimatedVectorDrawable) {
             iconDrawable.start()
         }
@@ -1430,7 +1579,10 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
             .setListener(
                 object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
-                        mWakeLock?.release("AmbientIndication")
+                        if (mHoldingLegacyFadeWakeLock) {
+                            mHoldingLegacyFadeWakeLock = false
+                            mWakeLock?.release("AmbientIndication")
+                        }
                         mTextView.animate().setListener(null)
                     }
                 }
@@ -1462,29 +1614,42 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         newSong: CharSequence?,
         newArtist: CharSequence?,
     ) {
-        AmbientIndicationAnimationUtils.animateTranslationX(
-            mAmbientIndicationCollapsedContainer,
-            (oldWidth - newWidth) / 2.0f,
-            null,
-            Runnable {
-                val action = Runnable {
-                    runSongChangeContentSlide(newWidth, oldWidth, newSong, newArtist)
-                }
-                val wrapped = mWakeLock?.wrap(action) ?: action
-                mHandler.post(wrapped)
-            },
-            AmbientIndicationAnimationUtils.defaultSpatialSpec,
+        val generation = mPillAnimationGeneration
+        mPendingSlideSong = newSong
+        mPendingSlideArtist = newArtist
+        trackPillSpring(
+            AmbientIndicationAnimationUtils.animateTranslationX(
+                mAmbientIndicationCollapsedContainer,
+                (oldWidth - newWidth) / 2.0f,
+                null,
+                Runnable {
+                    val action = Runnable {
+                        if (mPillAnimationGeneration != generation || mDozing) {
+                            return@Runnable
+                        }
+                        runSongChangeContentSlide(generation, newWidth, oldWidth, newSong, newArtist)
+                    }
+                    val wrapped = mWakeLock?.wrap(action) ?: action
+                    mHandler.post(wrapped)
+                },
+                AmbientIndicationAnimationUtils.defaultSpatialSpec,
+            )
         )
     }
 
     private fun runSongChangeContentSlide(
+        generation: Int,
         newWidth: Int,
         oldWidth: Int,
         newSong: CharSequence?,
         newArtist: CharSequence?,
     ) {
+        if (mPillAnimationGeneration != generation || mDozing) {
+            return
+        }
         if (newWidth > oldWidth) {
             mRealTextSet.layoutParams.width = newWidth
+            mRealTextSet.requestLayout()
             mAmbientIndicationCollapsedContainer.translationX = 0.0f
         }
         mTempTextView.text = newSong
@@ -1496,23 +1661,27 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
         mTempTextView.alpha = 0.0f
         mTempTextViewExtended.alpha = 0.0f
         val springForce = AmbientIndicationAnimationUtils.slowSpatialSpec
-        AmbientIndicationAnimationUtils.animateTranslationY(
-            mRealTextSet,
-            -translateY,
-            null,
-            null,
-            springForce,
+        trackPillSpring(
+            AmbientIndicationAnimationUtils.animateTranslationY(
+                mRealTextSet,
+                -translateY,
+                null,
+                null,
+                springForce,
+            )
         )
-        AmbientIndicationAnimationUtils.animateAlpha(
-            mRealTextSet,
-            0.0f,
-            null,
-            null,
-            AmbientIndicationAnimationUtils.fastEffectsSpec,
+        trackPillSpring(
+            AmbientIndicationAnimationUtils.animateAlpha(
+                mRealTextSet,
+                0.0f,
+                null,
+                null,
+                AmbientIndicationAnimationUtils.fastEffectsSpec,
+            )
         )
 
         val animationEndCounter = AtomicInteger(3)
-        val finalSwapAction =
+        val rawSwapAction =
             AmbientIndicationAnimationHelper.runSongChangeContentSlideFinalSwapAction(
                 mTextView,
                 newSong,
@@ -1524,6 +1693,15 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
                 mTempTextViewExtended,
                 mAmbientIndicationCollapsedContainer,
             )
+        val finalSwapAction = Runnable {
+            if (mPillAnimationGeneration != generation) {
+                return@Runnable
+            }
+            mPendingSlideSong = null
+            mPendingSlideArtist = null
+            rawSwapAction.run()
+            forcePillLayout()
+        }
         val sharedOnEndListener =
             AmbientIndicationAnimationHelper.runSongChangeContentSlideSharedOnEndListener(
                 animationEndCounter,
@@ -1540,12 +1718,14 @@ open class AmbientIndicationContainer(context: Context, attrs: AttributeSet) :
                 iconTransitionUpdateListener,
                 sharedOnEndListener,
             )
-        AmbientIndicationAnimationUtils.animateTranslationY(
-            mTempTextSet,
-            0.0f,
-            tempSetUpdateListener,
-            sharedOnEndListener,
-            springForce,
+        trackPillSpring(
+            AmbientIndicationAnimationUtils.animateTranslationY(
+                mTempTextSet,
+                0.0f,
+                tempSetUpdateListener,
+                sharedOnEndListener,
+                springForce,
+            )
         )
     }
 
