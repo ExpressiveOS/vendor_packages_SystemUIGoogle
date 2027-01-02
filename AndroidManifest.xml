@@ -27,23 +27,5 @@
         android:appComponentFactory="com.google.android.systemui.SystemUIGoogleAppComponentFactory"
         tools:replace="android:appComponentFactory">
 
-        <!-- Charging optimisation: Settings Intelligence binds this to apply "Limit to 80%".
-             Callers are checked in code (privileged Settings Intelligence or system only). -->
-        <service
-            android:name="com.google.android.systemui.power.batteryhealth.HealthService"
-            android:directBootAware="true"
-            android:exported="true" />
-
-        <!-- Re-applies "Limit to 80%" at boot through vendor.expressiveos.health (P7/P8)
-             or Google's battery HAL (Pixel 11 series). -->
-        <receiver
-            android:name="com.google.android.systemui.power.batteryhealth.ChargeLimitBootReceiver"
-            android:directBootAware="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>

@@ -30,14 +30,11 @@ constructor(
         val isPixel =
             "google".equals(android.os.Build.BRAND, ignoreCase = true) ||
                 "google".equals(android.os.Build.MANUFACTURER, ignoreCase = true)
-        val hasGoogleAs =
+        val hasGoogleNowPlaying =
             isPixel &&
-                try {
-                    context.packageManager.getApplicationInfo("com.google.android.as", 0).enabled
-                } catch (e: Exception) {
-                    false
-                }
-        if (!hasGoogleAs) {
+                (isPackageEnabled("com.google.android.apps.pixel.nowplaying") ||
+                    isPackageEnabled("com.google.android.as"))
+        if (!hasGoogleNowPlaying) {
             return
         }
         if (ambientIndicationService != null) {
@@ -71,4 +68,11 @@ constructor(
         )
         keyguardUpdateMonitor.registerCallback(service.mCallback)
     }
+
+    private fun isPackageEnabled(packageName: String): Boolean =
+        try {
+            context.packageManager.getApplicationInfo(packageName, 0).enabled
+        } catch (e: Exception) {
+            false
+        }
 }
