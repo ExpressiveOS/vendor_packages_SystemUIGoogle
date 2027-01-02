@@ -41,15 +41,12 @@ constructor(
             "google".equals(android.os.Build.BRAND, ignoreCase = true) ||
                 "google".equals(android.os.Build.MANUFACTURER, ignoreCase = true)
 
-        // On Pixels, yield to Google AmbientIndication if com.google.android.as is installed and enabled
+        // On Pixels, yield to Google AmbientIndication if standalone Now Playing or ASI is enabled
         if (isPixel) {
-            val hasGoogleAs =
-                try {
-                    context.packageManager.getApplicationInfo("com.google.android.as", 0).enabled
-                } catch (e: Exception) {
-                    false
-                }
-            if (hasGoogleAs) {
+            val hasGoogleNowPlaying =
+                isPackageEnabled("com.google.android.apps.pixel.nowplaying") ||
+                    isPackageEnabled("com.google.android.as")
+            if (hasGoogleNowPlaying) {
                 return
             }
         }
@@ -128,4 +125,11 @@ constructor(
 
         nonPixelAmbientIndicationService.onSettingsChanged()
     }
+
+    private fun isPackageEnabled(packageName: String): Boolean =
+        try {
+            context.packageManager.getApplicationInfo(packageName, 0).enabled
+        } catch (e: Exception) {
+            false
+        }
 }

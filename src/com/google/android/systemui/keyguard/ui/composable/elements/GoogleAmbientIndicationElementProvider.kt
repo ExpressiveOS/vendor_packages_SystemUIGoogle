@@ -2,6 +2,9 @@ package com.google.android.systemui.keyguard.ui.composable.elements
 
 import android.content.Context
 import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,37 +108,55 @@ constructor(
                     )
                 }
             }
-            if (showNowPlayingView) {
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth(),
-                    factory = { ctx ->
-                        val view =
-                            LayoutInflater.from(ctx).inflate(R.layout.ambient_indication, null)
-                                as AmbientIndicationContainer
-                        bindingHandle =
-                            KeyguardAmbientIndicationAreaViewBinder.bind(
-                                viewGroup = view,
-                                viewModel = viewModel,
-                                powerInteractor = powerInteractor,
-                                keyguardUpdateMonitor = keyguardUpdateMonitor,
-                                activityStarter = activityStarter,
-                                delayedWakeLockFactory = delayedWakeLockFactory,
-                                keyguardInteractor = keyguardInteractor,
-                                configurationInteractor = configurationInteractor,
-                                imageLoader = imageLoader,
-                                keyguardRootViewModel = keyguardRootViewModel,
-                                falsingManager = falsingManager,
-                                mainDelayableExecutor = mainDelayableExecutor,
-                                backgroundExecutor = backgroundExecutor,
-                            )
-                        view
-                    },
-                    onRelease = {
-                        bindingHandle?.dispose()
-                        bindingHandle = null
-                    },
-                )
-            }
+            // Keep AmbientIndicationContainer mounted inside a wrapper FrameLayout so toggling
+            // local playback or low-UDFPS Dynamic Bar chip hides it cleanly without tearing down
+            // the AndroidView / view binder or fighting AmbientIndicationContainer visibility.
+            AndroidView(
+                modifier = Modifier.fillMaxWidth(),
+                factory = { ctx ->
+                    val container =
+                        FrameLayout(ctx).apply {
+                            layoutParams =
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                )
+                            visibility = if (showNowPlayingView) View.VISIBLE else View.GONE
+                        }
+                    val view =
+                        LayoutInflater.from(ctx).inflate(R.layout.ambient_indication, container, false)
+                            as AmbientIndicationContainer
+                    container.addView(view)
+                    bindingHandle =
+                        KeyguardAmbientIndicationAreaViewBinder.bind(
+                            viewGroup = view,
+                            viewModel = viewModel,
+                            powerInteractor = powerInteractor,
+                            keyguardUpdateMonitor = keyguardUpdateMonitor,
+                            activityStarter = activityStarter,
+                            delayedWakeLockFactory = delayedWakeLockFactory,
+                            keyguardInteractor = keyguardInteractor,
+                            configurationInteractor = configurationInteractor,
+                            imageLoader = imageLoader,
+                            keyguardRootViewModel = keyguardRootViewModel,
+                            falsingManager = falsingManager,
+                            mainDelayableExecutor = mainDelayableExecutor,
+                            backgroundExecutor = backgroundExecutor,
+                        )
+                    container
+                },
+                update = { container ->
+                    val targetVisibility = if (showNowPlayingView) View.VISIBLE else View.GONE
+                    if (container.visibility != targetVisibility) {
+                        container.visibility = targetVisibility
+                    }
+                    container.alpha = if (showNowPlayingView) 1f else 0f
+                },
+                onRelease = {
+                    bindingHandle?.dispose()
+                    bindingHandle = null
+                },
+            )
         }
     }
 
